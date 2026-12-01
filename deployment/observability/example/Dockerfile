@@ -4,12 +4,10 @@ COPY pom.xml .
 COPY src src
 RUN --mount=type=cache,target=/root/.m2 mvn -q package
 
-FROM eclipse-temurin:21-jre-jammy@sha256:1eac8b8fee11ca7d6725a48bc5d41992ed1561504ebae25490d2d062847e8269
-# Ubuntu's fixed APT build closes CVE-2026-109518; secure the update transport too.
-RUN sed -i 's|http://archive.ubuntu.com|https://archive.ubuntu.com|g; s|http://security.ubuntu.com|https://security.ubuntu.com|g; s|http://ports.ubuntu.com|https://ports.ubuntu.com|g' /etc/apt/sources.list \
- && apt-get -o Acquire::Retries=0 update \
- && apt-get -o Acquire::Retries=0 install -y --no-install-recommends --only-upgrade apt=2.4.15ubuntu0.1 libapt-pkg6.0=2.4.15ubuntu0.1 \
- && rm -rf /var/lib/apt/lists/*
+FROM eclipse-temurin:21-jre-alpine-3.24@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
+# Keep fixes from Alpine 3.24 that postdate the pinned base image.
+RUN apk add --no-cache --upgrade zlib=1.4-r0 openssl=3.5.9-r2 libcrypto3=3.5.9-r2 libssl3=3.5.9-r2 \
+    gnutls=3.8.14-r0 libfontenc=1.1.10-r0 libexpat=2.11.0-r0
 WORKDIR /app
 RUN mkdir -p /var/log/causelume && chown 65532:65532 /var/log/causelume
 COPY --from=build /src/target/observation-example-1.0.jar /app/example.jar
