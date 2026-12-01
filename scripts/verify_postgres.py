@@ -9,6 +9,9 @@ import time
 import uuid
 
 
+POSTGRES_IMAGE = "postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35"
+
+
 def run(*args, **kwargs):
     return subprocess.run(args, check=True, text=True, **kwargs)
 
@@ -16,7 +19,7 @@ def run(*args, **kwargs):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--maven", default=shutil.which("mvn") or shutil.which("mvn.cmd"))
-    parser.add_argument("--image", default="postgres:18-alpine")
+    parser.add_argument("--image", default=POSTGRES_IMAGE)
     args = parser.parse_args()
     if not args.maven:
         parser.error("pass --maven /path/to/mvn")

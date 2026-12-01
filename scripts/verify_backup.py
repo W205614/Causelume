@@ -10,7 +10,8 @@ import tempfile
 import time
 import uuid
 
-PG="postgres:18.6-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5"
+from verify_postgres import POSTGRES_IMAGE
+
 RESTIC="restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510"
 def run(*args,**kwargs):
     return subprocess.run(args,check=True,**kwargs)
@@ -19,7 +20,7 @@ def main():
     name="causelume-test-restore-"+uuid.uuid4().hex[:10]
     env={**os.environ,"POSTGRES_PASSWORD":secrets.token_urlsafe(24)}
     run("docker","run","-d","--rm","--name",name,"--network","none","--tmpfs","/var/lib/postgresql",
-        "-e","POSTGRES_PASSWORD",PG,env=env,stdout=subprocess.DEVNULL)
+        "-e","POSTGRES_PASSWORD",POSTGRES_IMAGE,env=env,stdout=subprocess.DEVNULL)
     try:
         for _ in range(60):
             # The entrypoint's initialization server listens on a socket only.

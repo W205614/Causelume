@@ -16,6 +16,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from e2e import Client
+from verify_postgres import POSTGRES_IMAGE
 from verify_teams import exercise as exercise_teams
 
 
@@ -23,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OBS = ROOT / "deployment/observability"
 AM = "prom/alertmanager@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad754d1649f4c3357a"
 MAIL = "axllent/mailpit@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231"
-RUNTIME = "eclipse-temurin:21-jre-jammy@sha256:1eac8b8fee11ca7d6725a48bc5d41992ed1561504ebae25490d2d062847e8269"
+RUNTIME = "eclipse-temurin:21-jre-alpine-3.24@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70"
 CADDY = "caddy:2.11.9-alpine@sha256:71d41fe4b1ae92a058abc87afe614178b996d8a6b96d0f4c71ae30606e5927e3"
 V9_APP = "ghcr.io/w205614/causelume-app@sha256:208e871f0fd10ebdbd903bc244c9196271d74b11da45a12db21c891a5036ef17"
 V9_AGENT = "ghcr.io/w205614/causelume-agent@sha256:39c3115ed9c29035261888ed4e8fdc1966adcda68576568b07f99a792d710af7"
@@ -232,12 +233,12 @@ def manifest(root, jar, runtime, agent_runtime, backup_image, keys, app_image=No
     app_mount = [] if app_image else [bind(jar, app_jar)]
     return {"secrets": files, "volumes": {v: {} for v in ("repository", "backup-work", "restored")}, "services": {
         "backup": backup,
-        "restore-postgres": node(image="postgres:18-alpine", tmpfs=["/var/lib/postgresql"], profiles=["recovery"],
+        "restore-postgres": node(image=POSTGRES_IMAGE, tmpfs=["/var/lib/postgresql"], profiles=["recovery"],
                                  secrets=dbkeys, volumes=[roles], environment=db_environment, healthcheck=db_health),
         "query-gateway": node(image=CADDY, ports=["127.0.0.1::9090"],
                               volumes=[bind(ROOT / "deployment/caddy/query.Caddyfile", "/etc/caddy/Caddyfile")]),
         "alloy": {"volumes": [bind(alloy, "/etc/alloy/config.alloy")]},
-        "postgres": node(image="postgres:18-alpine", tmpfs=["/var/lib/postgresql"], secrets=dbkeys,
+        "postgres": node(image=POSTGRES_IMAGE, tmpfs=["/var/lib/postgresql"], secrets=dbkeys,
                          environment=db_environment,
                          volumes=[roles],
                          healthcheck=db_health),
@@ -264,7 +265,7 @@ def manifest(root, jar, runtime, agent_runtime, backup_image, keys, app_image=No
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jar", type=Path, default=ROOT / "backend/target/causelume-1.2.0.jar")
+    parser.add_argument("--jar", type=Path, default=ROOT / "backend/target/causelume-1.2.1.jar")
     parser.add_argument("--runtime-image", default=RUNTIME, help="Java 21 runtime image. The mounted JAR supplies the application.")
     parser.add_argument("--agent-runtime", help="existing Python image with agent requirements; mount current source code")
     parser.add_argument("--app-image", help="run the application from a locally available OCI candidate or published reference")

@@ -6,7 +6,7 @@ Causelume 面向个人开发者和小团队，将告警、工单、AI 故障调�
 
 [快速开始](#快速开始) · [第一次体验](#第一次体验) · [源码阅读入口](#源码阅读入口) · [文档导航](docs/README.md) · [Linux 部署](docs/production-setup.md)
 
-当前版本：[v1.2.0](https://github.com/W205614/Causelume/releases/tag/v1.2.0)。应用通过公开 Docker/OCI 镜像分发，源码和第三方对应源码随 Release 提供。
+当前版本：[v1.2.1](https://github.com/W205614/Causelume/releases/tag/v1.2.1)。应用通过公开 Docker/OCI 镜像分发，源码和第三方对应源码随 Release 提供。
 
 - **体验界面**　打开部署后的 `/?demo=1`。页面标记「模拟数据」，可以试派工和调查；刷新会重置样例。
 - **验证完整流程**　使用默认的离线模式。示例 checkout 会真正返回 503、生成日志与指标，Python 使用规则分析，全程无需模型密钥。
@@ -86,7 +86,7 @@ docker compose version
 ### 克隆并启动
 
 ~~~sh
-git clone --branch v1.2.0 --depth 1 https://github.com/W205614/Causelume.git
+git clone --branch v1.2.1 --depth 1 https://github.com/W205614/Causelume.git
 cd Causelume
 python scripts/init_env.py
 docker compose pull app agent checkout
@@ -95,14 +95,14 @@ docker compose up -d --no-build --wait --wait-timeout 180 app agent checkout
 
 执行 `docker compose ps`，确认 `app`、`agent`、`checkout` 三个服务均为 `healthy`。打开 [健康检查](http://127.0.0.1:18760/api/health)，应看到 `{"status":"UP"}`。
 
-以上命令克隆 `v1.2.0`，源码提交为 `7042a9a1a349cb5f99de11b98cae0ed96a68ca94`。克隆后继续按本节操作。Tag 和源码 ZIP 内附的 README 与部署手册是归档快照，仍含旧版安装示例。修正版文档链接见 [v1.2.0 Release](https://github.com/W205614/Causelume/releases/tag/v1.2.0)。根目录 `compose.yaml` 将服务名映射到下表的镜像地址。`checkout` 复用 agent 镜像，通过独立命令启动示例服务。
+以上命令获取 v1.2.1 的部署文件。`checkout` 使用与 `agent` 相同的镜像，通过独立命令启动示例服务。
 
 | Compose 服务 | 默认公开镜像 | 不可变摘要 |
 |---|---|---|
-| `app` | `ghcr.io/w205614/causelume-app:v1.2.0` | `sha256:7c4e78e0b58c539f3d8e72256d0379c372a948838cfab3fffca3784785b6cc96` |
+| `app` | `ghcr.io/w205614/causelume-app:v1.2.1` | 见本版镜像清单 |
 | `agent`、`checkout` | `ghcr.io/w205614/causelume-agent:v1.2.0` | `sha256:54fe62ed653d9ff157ef1b332742012244aae1454e50b065f88ea48ff3781ca7` |
 
-两个镜像也提供完整源码提交号标签，内容与版本标签一致。[Release 镜像清单](https://github.com/W205614/Causelume/releases/download/v1.2.0/images.json)记录源码提交和不可变摘要。[app Package](https://github.com/users/W205614/packages/container/package/causelume-app) · [agent Package](https://github.com/users/W205614/packages/container/package/causelume-agent)
+App 使用 v1.2.1，Agent 沿用 v1.2.0 的固定摘要。[Release 镜像清单](https://github.com/W205614/Causelume/releases/download/v1.2.1/images.json)记录源码提交和不可变摘要。[app Package](https://github.com/users/W205614/packages/container/package/causelume-app) · [agent Package](https://github.com/users/W205614/packages/container/package/causelume-agent)
 
 ### 登录和体验
 
@@ -322,4 +322,4 @@ python scripts/verify_candidate.py
 
 本项目自有代码和素材采用 [MIT 许可证](LICENSE)，Copyright (c) 2026 W205614。第三方依赖和独立运行的外部组件保留各自许可证，详见 [第三方说明](THIRD_PARTY_NOTICES.md)。
 
-v1.2.0 镜像的 [第三方对应源码包](https://github.com/W205614/Causelume/releases/download/v1.2.0/causelume-v1.2.0-third-party-sources.zip) 可用 [本版 SHA256SUMS](https://github.com/W205614/Causelume/releases/download/v1.2.0/SHA256SUMS) 校验。若镜像内的 `SOURCES.md` 指向 v1.1.1，请使用此处的 v1.2.0 附件。
+v1.2.1 镜像的 [第三方对应源码包](https://github.com/W205614/Causelume/releases/download/v1.2.1/causelume-v1.2.1-third-party-sources.zip) 可用 [本版 SHA256SUMS](https://github.com/W205614/Causelume/releases/download/v1.2.1/SHA256SUMS) 校验。
