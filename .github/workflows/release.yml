@@ -34,24 +34,12 @@ jobs:
         run: python scripts/init_env.py
       - name: Verify image content identity parsing
         run: python scripts/test_image_identity.py
-      - name: Resolve the Agent selected by the release Compose
-        run: |
-          ref=$(docker compose -f compose.yaml config --format json | python -c 'import json,sys; print(json.load(sys.stdin)["services"]["agent"]["image"])')
-          case "$ref" in
-            ghcr.io/w205614/causelume-agent@sha256:*) echo "REUSED_AGENT=$ref" >> "$GITHUB_ENV" ;;
-            *) echo 'REUSED_AGENT=' >> "$GITHUB_ENV" ;;
-          esac
       - name: Build release images
         if: inputs.candidate_run_id == ''
         run: |
           version=$(python -c 'import json; print(json.load(open("frontend/package.json"))["version"])')
           docker build --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version -t ghcr.io/w205614/causelume-app:${GITHUB_SHA} .
-          if [ -n "$REUSED_AGENT" ]; then
-            docker pull "$REUSED_AGENT"
-            docker tag "$REUSED_AGENT" ghcr.io/w205614/causelume-agent:${GITHUB_SHA}
-          else
-            docker build -f agent/Dockerfile --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version -t ghcr.io/w205614/causelume-agent:${GITHUB_SHA} .
-          fi
+          docker build -f agent/Dockerfile --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version -t ghcr.io/w205614/causelume-agent:${GITHUB_SHA} .
       - name: Exercise the exact images before publishing
         if: inputs.candidate_run_id == ''
         run: |
@@ -142,15 +130,9 @@ jobs:
           test "$(cat commit.txt)" = "$GITHUB_SHA"
           docker load -i app.tar
           docker load -i agent.tar
-          app=ghcr.io/w205614/causelume-app:${GITHUB_SHA}
-          agent=ghcr.io/w205614/causelume-agent:${GITHUB_SHA}
-          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$app")" = "$GITHUB_SHA"
-          if [ -n "$REUSED_AGENT" ]; then
-            docker pull "$REUSED_AGENT"
-            test "$(docker inspect --format '{{.Id}}' "$agent")" = "$(docker inspect --format '{{.Id}}' "$REUSED_AGENT")"
-          else
-            test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$agent")" = "$GITHUB_SHA"
-          fi
+          for image in app agent; do
+            test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/w205614/causelume-${image}:${GITHUB_SHA})" = "$GITHUB_SHA"
+          done
           python - <<'PY'
           import json, os, sys
           from pathlib import Path
@@ -174,16 +156,10 @@ jobs:
             for alias in commit version; do
               tag=$GITHUB_SHA
               if [ "$alias" = version ]; then tag=v${version}; fi
-              if [ "$image" = agent ] && [ -n "$REUSED_AGENT" ]; then
-                tag=$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$source")
-                if [ "$alias" = version ]; then tag=v$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' "$source"); fi
-              fi
               target=ghcr.io/w205614/causelume-${image}:${tag}
-              echo "$tag" > ${image}-${alias}-tag.txt
               if docker manifest inspect "$target" > /tmp/existing.json 2> /tmp/manifest-error; then
                 echo 'Existing immutable tag found; verifying its pulled content before reuse'
               elif grep -Eiq 'manifest unknown|no such manifest|name unknown' /tmp/manifest-error; then
-                if [ "$image" = agent ] && [ -n "$REUSED_AGENT" ]; then echo "Missing historical Agent tag $target" >&2; exit 1; fi
                 if [ "$target" != "$source" ]; then docker tag "$source" "$target"; fi
                 docker push "$target"
               else
@@ -204,13 +180,10 @@ jobs:
           for name in ('app', 'agent'):
               repository = 'ghcr.io/w205614/causelume-' + name
               result['images'][name] = {}
-              for alias in ('commit', 'version'):
-                  tag = Path(name + '-' + alias + '-tag.txt').read_text().strip()
+              for alias, tag in (('commit', os.environ['GITHUB_SHA']), ('version', 'v' + version)):
                   target = repository + ':' + tag
                   descriptor = json.load(open('/tmp/' + name + '-' + alias + '-manifest.json'))
                   reference = repository + '@' + descriptor['digest']
-                  if name == 'agent' and os.environ['REUSED_AGENT']:
-                      assert reference == os.environ['REUSED_AGENT'], 'Existing Agent tag changed'
                   inspected = json.loads(subprocess.check_output(['docker', 'image', 'inspect', target]))[0]
                   assert reference in inspected['RepoDigests'], 'Registry digest not present in pulled image: ' + target
                   Path(name + '-' + alias + '-image.txt').write_text(reference + '\n')
@@ -227,16 +200,13 @@ jobs:
         if: inputs.candidate_run_id != ''
         run: |
           python - <<'PY'
-          import json, os, subprocess
+          import json, subprocess
           version = json.load(open('frontend/package.json'))['version']
           config = json.loads(subprocess.check_output(['docker', 'compose', '-p', 'causelume-release', '-f', 'compose.yaml', 'config', '--format', 'json']))
           assert set(config['services']) == {'app', 'agent', 'checkout'}, 'Unexpected default services'
           for name in ('app', 'agent', 'checkout'):
               component = 'app' if name == 'app' else 'agent'
-              expected = 'ghcr.io/w205614/causelume-' + component + ':v' + version
-              if component == 'agent' and os.environ['REUSED_AGENT']:
-                  expected = os.environ['REUSED_AGENT']
-              assert config['services'][name]['image'] == expected, name
+              assert config['services'][name]['image'] == 'ghcr.io/w205614/causelume-' + component + ':v' + version, name
               assert 'build' not in config['services'][name], name
           for name in ('app', 'agent'):
               assert config['services'][name]['environment']['AGENT_MODE'] == 'offline', name

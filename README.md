@@ -100,9 +100,9 @@ docker compose up -d --no-build --wait --wait-timeout 180 app agent checkout
 | Compose 服务 | 默认公开镜像 | 不可变摘要 |
 |---|---|---|
 | `app` | `ghcr.io/w205614/causelume-app:v1.2.1` | 见本版镜像清单 |
-| `agent`、`checkout` | `ghcr.io/w205614/causelume-agent:v1.2.0` | `sha256:54fe62ed653d9ff157ef1b332742012244aae1454e50b065f88ea48ff3781ca7` |
+| `agent`、`checkout` | `ghcr.io/w205614/causelume-agent:v1.2.1` | 见本版镜像清单 |
 
-App 使用 v1.2.1，Agent 沿用 v1.2.0 的固定摘要。[Release 镜像清单](https://github.com/W205614/Causelume/releases/download/v1.2.1/images.json)记录源码提交和不可变摘要。[app Package](https://github.com/users/W205614/packages/container/package/causelume-app) · [agent Package](https://github.com/users/W205614/packages/container/package/causelume-agent)
+App 和 Agent 均提供版本标签与对应的完整源码提交号标签。[Release 镜像清单](https://github.com/W205614/Causelume/releases/download/v1.2.1/images.json)记录源码提交和不可变摘要。[app Package](https://github.com/users/W205614/packages/container/package/causelume-app) · [agent Package](https://github.com/users/W205614/packages/container/package/causelume-agent)
 
 ### 登录和体验
 

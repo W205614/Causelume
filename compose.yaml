@@ -31,7 +31,7 @@ services:
       start_period: 30s
 
   agent:
-    image: ${AGENT_IMAGE:-ghcr.io/w205614/causelume-agent@sha256:54fe62ed653d9ff157ef1b332742012244aae1454e50b065f88ea48ff3781ca7}
+    image: ${AGENT_IMAGE:-ghcr.io/w205614/causelume-agent:v1.2.1}
     environment:
       BIND_HOST: 0.0.0.0
       AGENT_MODE: ${AGENT_MODE:-offline}
@@ -51,7 +51,7 @@ services:
       retries: 5
 
   checkout:
-    image: ${AGENT_IMAGE:-ghcr.io/w205614/causelume-agent@sha256:54fe62ed653d9ff157ef1b332742012244aae1454e50b065f88ea48ff3781ca7}
+    image: ${AGENT_IMAGE:-ghcr.io/w205614/causelume-agent:v1.2.1}
     command: ["python", "checkout.py"]
     environment:
       BIND_HOST: 0.0.0.0
