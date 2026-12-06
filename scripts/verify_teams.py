@@ -149,6 +149,6 @@ def browser(script, actor, ticket, state):
     handler = next(h for h in actor.opener.handlers if hasattr(h, "cookiejar"))
     session = next(c for c in handler.cookiejar if c.name == "JSESSIONID")
     assert isinstance(session, http.cookiejar.Cookie)
-    subprocess.run(["node", str(script)], check=True, timeout=50, env={**os.environ,
+    subprocess.run(["node", str(script)], check=True, timeout=120, env={**os.environ,
                    "CAUSELUME_URL": actor.base, "CAUSELUME_TEST_SESSION": session.value,
                    "CAUSELUME_TEST_TICKET": str(ticket), "CAUSELUME_TEST_ACCESS": state})

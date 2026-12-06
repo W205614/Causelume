@@ -39,13 +39,18 @@ class ModelBudgets {
 
     void reserve(long task) {
         if(!env.getProperty("AGENT_MODE","offline").equals("holmes")) return;
-        BigDecimal daily=amount("MODEL_DAILY_BUDGET_USD"), reserve=amount("MODEL_RESERVATION_USD");
+        boolean limited=!env.getProperty("MODEL_DAILY_BUDGET_USD","").isBlank();
+        BigDecimal reserve=BigDecimal.ZERO;
         store.one("select id from model_budget_lock where id=1 for update");
         LocalDate today=LocalDate.now(ZoneOffset.UTC);
-        BigDecimal committed=store.db.queryForObject(
-            "select coalesce(sum(case when state='SETTLED' then actual_usd else reserved_usd end),0) from model_reservations where budget_date=?",
-            BigDecimal.class,today);
-        if(committed.add(reserve).compareTo(daily)>0) throw new Problem(429,"今日模型预留额度不足，请核对未结算调查或调整预算");
+        if(limited) {
+            BigDecimal daily=amount("MODEL_DAILY_BUDGET_USD");
+            reserve=amount("MODEL_RESERVATION_USD");
+            BigDecimal committed=store.db.queryForObject(
+                "select coalesce(sum(case when state='SETTLED' then actual_usd else reserved_usd end),0) from model_reservations where budget_date=?",
+                BigDecimal.class,today);
+            if(committed.add(reserve).compareTo(daily)>0) throw new Problem(429,"今日模型预留额度不足，请核对未结算调查或调整预算");
+        }
         store.db.update("insert into model_reservations(task_id,reserved_usd,state,budget_date) values (?,?,'HELD',?)",task,reserve,today);
     }
 
@@ -68,9 +73,10 @@ class ModelBudgets {
 
     @GetMapping Object overview(HttpServletRequest req) {
         Access.actor(req).admin();
+        String daily=env.getProperty("MODEL_DAILY_BUDGET_USD","").strip();
         return Map.of("mode",env.getProperty("AGENT_MODE","offline"),
-            "dailyBudgetUsd",env.getProperty("MODEL_DAILY_BUDGET_USD",""),
-            "reservationUsd",env.getProperty("MODEL_RESERVATION_USD",""),
+            "dailyBudgetUsd",daily,
+            "reservationUsd",daily.isEmpty() ? "" : env.getProperty("MODEL_RESERVATION_USD",""),
             "reservations",store.rows("select * from model_reservations order by task_id desc limit 100"));
     }
 

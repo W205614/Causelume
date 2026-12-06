@@ -37,9 +37,9 @@ Java 绑定服务的数据源、`service` 和 `environment` 标签，并创建�
 
 模型配置使用 `holmes-observations.yaml`。`gpt-6.1-sol` 通过 `LITELLM_ROUTE_ALL_CHAT_OPENAI_TO_RESPONSES=true` 走官方 Responses API。生产部署使用 `max_steps: 4`、`OVERRIDE_MAX_CONTENT_SIZE=16384`、`OVERRIDE_MAX_OUTPUT_TOKEN=1200` 和 `ENABLE_CONVERSATION_HISTORY_COMPACTION=false`。上下文预算包含上游框架提示和工具响应。源响应每项上限 128 KiB、Holmes 响应上限 512 KiB；最多保存 2 项初始证据、8 项实际调用结果和 3 段各不超过 2000 个码点的建议。[OpenAI 模型文档](https://developers.openai.com/api/docs/models/gpt-6.1-sol) · [Holmes 用量和上下文实现](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/holmes/core/llm.py)
 
-本地和生产编排设置 `LLM_REQUEST_TIMEOUT=60`、`LLM_RATE_LIMIT_MAX_WAIT_SECONDS=0`：单次模型请求限时60秒，关闭Holmes隐式重试。平台等待Holmes响应的总期限为80秒；四步调查超期时记录超时，保留待核对额度，由管理员核查实际执行和费用。断网回归连接返回503的模型协议替身，确认只发送一次请求并报告失败。
+本地和生产编排设置 `LLM_REQUEST_TIMEOUT=60` 和 `LLM_RATE_LIMIT_MAX_WAIT_SECONDS=0`。单次模型请求限时 60 秒，Holmes 隐式重试关闭。Agent 等待工具检查和调查响应的超时分别为 10 秒和 80 秒。调查超时后保留费用记录，由管理员核查实际执行和费用。断网回归连接返回 503 的模型协议替身，确认只发送一次请求并报告失败。本机需要通过代理访问供应商时，配置容器可达的 `HOLMES_HTTPS_PROXY`。
 
-`usage` 记录配置模型名、提示版本 `frozen-observations-v2` 及上游返回的汇总输入/输出令牌。缺失或仅有上游默认零值时记为 `null`。`estimatedCostUsd` 保存上游正数估算；真实模型执行后 `costUsd=null`，管理员根据供应商账单核对Java预算记录。确认未调用模型时记为 `costUsd=0`。单任务预留额用于平台准入，供应商账户限额在供应商侧设置。[上游锁定版本](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/poetry.lock) · [上游许可证](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/LICENSE)
+`usage` 记录配置模型名、提示版本 `frozen-observations-v2` 及上游返回的汇总输入/输出令牌。缺失或仅有上游默认零值时记为 `null`。`estimatedCostUsd` 保存上游正数估算。真实模型执行后 `costUsd=null`，管理员根据供应商账单核对费用。确认未调用模型时记为 `costUsd=0`。启用每日预算后，单任务预留额用于平台准入。供应商账户限额由供应商管理。[上游锁定版本](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/poetry.lock) · [上游许可证](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/LICENSE)
 
 ## Checkout 演示兼容
 

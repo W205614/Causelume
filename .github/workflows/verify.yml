@@ -58,8 +58,8 @@ jobs:
     # Record the previous published baseline before building the current source.
     # The release promotion separately verifies the new default version after pushing it.
     env:
-      APP_IMAGE: ghcr.io/w205614/causelume-app@sha256:7c4e78e0b58c539f3d8e72256d0379c372a948838cfab3fffca3784785b6cc96
-      AGENT_IMAGE: ghcr.io/w205614/causelume-agent@sha256:54fe62ed653d9ff157ef1b332742012244aae1454e50b065f88ea48ff3781ca7
+      APP_IMAGE: ghcr.io/w205614/causelume-app@sha256:5fbaf4240e2632e2bc18428e6b57a74afdd3c02a0aad144413798776daa21cf9
+      AGENT_IMAGE: ghcr.io/w205614/causelume-agent@sha256:4b40a0e9ca9114c88dde2c7b3ae7464f4283e45854509bf5453653e5c5498930
     steps:
       - uses: actions/checkout@v7.0.1
       - run: python scripts/test_image_identity.py

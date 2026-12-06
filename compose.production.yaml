@@ -148,6 +148,7 @@ services:
     command: ["export HOLMES_API_KEY=$$(cat /run/secrets/HOLMES_API_KEY); export OPENAI_API_KEY=$$(cat /run/secrets/OPENAI_API_KEY); exec python -u server.py"]
     environment:
       LITELLM_ROUTE_ALL_CHAT_OPENAI_TO_RESPONSES: "true"
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
       OPENAI_BASE_URL: https://api.openai.com/v1
       HOLMES_CONFIGPATH_DIR: /etc/causelume
       OVERRIDE_MAX_CONTENT_SIZE: "16384"

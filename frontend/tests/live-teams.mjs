@@ -23,7 +23,8 @@ try {
     await page.goto(origin + "/#collaboration/" + ticket);
     await expect(page.getByRole("alert")).toContainText("记录不存在");
   }
-  console.log("PASS collaboration browser", access);
+  await context.close();
 } finally {
   await browser.close();
 }
+console.log("PASS collaboration browser", access);

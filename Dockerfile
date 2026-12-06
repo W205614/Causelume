@@ -13,7 +13,7 @@ RUN apk add --no-cache --upgrade busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl
 WORKDIR /app
 # Preserve the numeric identity that owns existing H2 volumes.
 RUN mkdir /app/data && chown 999:999 /app/data
-COPY --from=build /src/backend/target/causelume-1.2.1.jar /app/server.jar
+COPY --from=build /src/backend/target/causelume-1.2.2.jar /app/server.jar
 COPY LICENSE THIRD_PARTY_NOTICES.md deployment/licenses/SOURCES.md /usr/share/causelume/licenses/
 COPY --from=build /src/runtime-dependencies.txt /usr/share/causelume/licenses/java-dependencies.txt
 RUN cp /lib/apk/db/installed /usr/share/causelume/licenses/alpine-packages.txt

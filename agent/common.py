@@ -1,5 +1,6 @@
 import hmac
 import os
+import signal
 from pathlib import Path
 
 from flask import Flask, abort, request
@@ -26,6 +27,8 @@ def application(name):
 
     @app.errorhandler(HTTPException)
     def error(exc):
+        if exc.code == 504:
+            app.logger.warning("%s", exc.description)
         return {"error": exc.description}, exc.code
 
     @app.get("/health")
@@ -42,5 +45,7 @@ def authenticate(token):
 
 
 def run(app, default_port):
+    # Waitress drains its dispatcher on KeyboardInterrupt. Treat Docker's SIGTERM the same way.
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     serve(app, host=os.environ.get("BIND_HOST", "127.0.0.1"),
           port=int(os.environ.get("PORT", default_port)), max_request_body_size=4096)

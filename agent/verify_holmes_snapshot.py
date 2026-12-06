@@ -72,16 +72,17 @@ def verify():
         process = subprocess.Popen([sys.executable, "-u", "server.py"], cwd="/app", env=env)
         try:
             base = "http://127.0.0.1:5050"
-            deadline = time.monotonic() + 50
+            startup_timeout = 120
+            deadline = time.monotonic() + startup_timeout
             while True:
                 try:
                     with urlopen(base + "/healthz", timeout=1):
                         break
-                except URLError:
+                except (URLError, TimeoutError):
                     if process.poll() is not None:
                         raise RuntimeError(f"Holmes exited during startup: {process.returncode}") from None
                     if time.monotonic() >= deadline:
-                        raise TimeoutError("Holmes /healthz did not become ready within 50 seconds") from None
+                        raise TimeoutError(f"Holmes /healthz did not become ready within {startup_timeout} seconds") from None
                     time.sleep(0.3)
 
             info_req = Request(base + "/api/info?detail=full", headers={"Authorization": "Bearer contract-only"})

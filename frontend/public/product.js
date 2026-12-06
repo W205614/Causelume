@@ -44,8 +44,9 @@ export function notificationsPage(data) {
 
 export function budgetPage({ budget }) {
   return '<h1>模型预算</h1>' + panel("预留与核对",
-    '<p>模式 ' + esc(budget.mode) + ' · 每日额度 $' + esc(budget.dailyBudgetUsd ?? "未配置") +
-    ' · 每项预留 $' + esc(budget.reservationUsd ?? "未配置") + '</p>' +
+    '<p>模式 ' + esc(budget.mode) + (budget.dailyBudgetUsd
+      ? ' · 每日额度 $' + esc(budget.dailyBudgetUsd) + ' · 每项预留 $' + esc(budget.reservationUsd)
+      : ' · 每日额度不限') + '</p>' +
     '<p>预留用于限制可发起的调查。供应商最终账单需核对，结果未知时额度继续保留。</p>' +
     budget.reservations.map(r => '<p><a href="#tasks/' + r.taskId + '">调查 #' + r.taskId +
       '</a> · ' + esc(r.state) + ' · 预留 $' + esc(r.reservedUsd) + ' · 实际 ' +

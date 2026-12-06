@@ -20,7 +20,7 @@ class FixedEndpoint(HTTPRedirectHandler):
         return None
 
 
-def read_json(url, token, body=None, timeout=3, limit=4096, headers=None):
+def read_json(url, token, body=None, timeout=3, limit=4096, headers=None, stage="内部服务"):
     payload = json.dumps(body).encode() if body is not None else None
     query = Request(url, data=payload, headers={
         "Authorization": f"Bearer {token}", "Content-Type": "application/json", **(headers or {})})
@@ -31,12 +31,12 @@ def read_json(url, token, body=None, timeout=3, limit=4096, headers=None):
                 abort(502, "内部服务响应超出大小限制")
             return json.loads(data)
     except TimeoutError:
-        abort(504, "内部服务响应超时")
+        abort(504, stage + "响应超时")
     except HTTPError as exc:
         abort(502, f"内部服务返回 HTTP {exc.code}")
     except URLError as exc:
         if isinstance(exc.reason, TimeoutError):
-            abort(504, "内部服务连接超时")
+            abort(504, stage + "连接超时")
         abort(502, "无法连接内部服务")
     except HTTPException:
         abort(502, "内部服务响应不完整")
@@ -121,7 +121,7 @@ def usage(mode, metadata=None):
 
 
 def ask_holmes(url, token, observations, views):
-    info = read_json(url + "/api/info?detail=full", token, limit=128 * 1024)
+    info = read_json(url + "/api/info?detail=full", token, timeout=10, limit=128 * 1024, stage="HolmesGPT 工具检查")
     if not isinstance(info, dict) or not isinstance(info.get("toolsets"), list):
         abort(502, "HolmesGPT 工具配置不可验证")
     toolsets = info["toolsets"]
@@ -144,7 +144,8 @@ def ask_holmes(url, token, observations, views):
         abort(502, "冻结快照超过模型输入限制")
     headers = {f"X-Causelume-{kind.title()}": base64.urlsafe_b64encode(view_text["frozen_" + kind].encode())
                .decode("ascii").rstrip("=") for kind in ("metrics", "logs")}
-    response = read_json(url + "/api/chat", token, prompt, timeout=80, limit=512 * 1024, headers=headers)
+    response = read_json(url + "/api/chat", token, prompt, timeout=80, limit=512 * 1024,
+                         headers=headers, stage="HolmesGPT 调查")
     if not isinstance(response, dict) or "tool_calls" not in response:
         abort(502, "HolmesGPT 未返回工具调用记录")
     calls = response["tool_calls"]
@@ -230,7 +231,7 @@ def create_app():
         if type(body.get("allowModel", False)) is not bool:
             abort(400, "allowModel 必须为布尔值")
         if mode == "holmes" and body.get("allowModel") is not True:
-            abort(422, "本次调查未授权预算预留，模型调用已阻止")
+            abort(422, "本次调查未授权模型调用")
         source_id = body.get("sourceId", DEMO["id"])
         if not isinstance(source_id, str) or source_id not in registry:
             abort(422, "数据源未注册")

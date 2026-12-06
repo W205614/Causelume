@@ -6,7 +6,7 @@ Causelume 面向个人开发者和小团队，将告警、工单、AI 故障调�
 
 [快速开始](#快速开始) · [第一次体验](#第一次体验) · [源码阅读入口](#源码阅读入口) · [文档导航](docs/README.md) · [Linux 部署](docs/production-setup.md)
 
-当前版本：[v1.2.1](https://github.com/W205614/Causelume/releases/tag/v1.2.1)。应用通过公开 Docker/OCI 镜像分发，源码和第三方对应源码随 Release 提供。
+当前版本：[v1.2.2](https://github.com/W205614/Causelume/releases/tag/v1.2.2)。应用通过公开 Docker/OCI 镜像分发，源码和第三方对应源码随 Release 提供。
 
 - **体验界面**　打开部署后的 `/?demo=1`。页面标记「模拟数据」，可以试派工和调查；刷新会重置样例。
 - **验证完整流程**　使用默认的离线模式。示例 checkout 会真正返回 503、生成日志与指标，Python 使用规则分析，全程无需模型密钥。
@@ -55,7 +55,7 @@ v1.1.0 正式镜像曾在隔离环境通过一次真实模型调查。使用合�
 | 告警与通知 | Alertmanager 发生/恢复、去重、服务和环境映射、维护静默、站内消息及邮件投递状态 |
 | 值班与工单 | 我的待处理、未分派、待验证恢复。处理中转派并通知新负责人。保存恢复依据、结构化复盘和我的改进事项 |
 | 服务与取证 | 检测 Prometheus/Loki 是否有匹配样本。发起调查前确认数据源、模式和查询窗口。每次调查保留独立证据和人工反馈 |
-| 费用控制 | 人工发起模型调查、每日预算预留、未知费用保留额度及人工核对 |
+| 费用核对 | 人工发起模型调查、未知费用留待人工核对，可选每日预算 |
 | 数据与恢复 | H2→PostgreSQL 核对迁移、加密备份、隔离恢复演练。管理员可查看已配置部署的备份、恢复和心跳状态 |
 
 ## 快速开始
@@ -81,12 +81,12 @@ docker compose version
 
 首次启动需要联网从 GHCR 拉取公开镜像，无需登录 GitHub。默认采用离线调查模式，无需模型密钥、域名或 SMTP。
 
-v1.2.1 发布镜像的平台为 `linux/amd64`。Windows Docker Desktop 使用 Linux 容器，Linux x86-64 使用 Docker Engine 与 Compose。ARM64 和 macOS 未做本版宿主验收。
+v1.2.2 发布镜像的平台为 `linux/amd64`。Windows Docker Desktop 使用 Linux 容器，Linux x86-64 使用 Docker Engine 与 Compose。ARM64 和 macOS 未做本版宿主验收。
 
 ### 获取版本并配置
 
 ~~~sh
-git clone --branch v1.2.1 --depth 1 https://github.com/W205614/Causelume.git
+git clone --branch v1.2.2 --depth 1 https://github.com/W205614/Causelume.git
 cd Causelume
 python scripts/init_env.py
 ~~~
@@ -102,14 +102,14 @@ docker compose up -d --no-build --wait --wait-timeout 180 app agent checkout
 
 执行 `docker compose ps`，确认 `app`、`agent`、`checkout` 三个服务均为 `healthy`。
 
-以上命令获取 v1.2.1 的部署文件。`checkout` 使用与 `agent` 相同的镜像，通过独立命令启动示例服务。
+以上命令获取 v1.2.2 的部署文件。`checkout` 使用与 `agent` 相同的镜像，通过独立命令启动示例服务。
 
 | Compose 服务 | 默认公开镜像 | 不可变摘要 |
 |---|---|---|
-| `app` | `ghcr.io/w205614/causelume-app:v1.2.1` | 见本版镜像清单 |
-| `agent`、`checkout` | `ghcr.io/w205614/causelume-agent:v1.2.1` | 见本版镜像清单 |
+| `app` | `ghcr.io/w205614/causelume-app:v1.2.2` | 见本版镜像清单 |
+| `agent`、`checkout` | `ghcr.io/w205614/causelume-agent:v1.2.2` | 见本版镜像清单 |
 
-App 和 Agent 均提供版本标签与对应的完整源码提交号标签。[Release 镜像清单](https://github.com/W205614/Causelume/releases/download/v1.2.1/images.json)记录源码提交和不可变摘要。[app Package](https://github.com/users/W205614/packages/container/package/causelume-app) · [agent Package](https://github.com/users/W205614/packages/container/package/causelume-agent)
+App 和 Agent 均提供版本标签与对应的完整源码提交号标签。[Release 镜像清单](https://github.com/W205614/Causelume/releases/download/v1.2.2/images.json)记录源码提交和不可变摘要。[app Package](https://github.com/users/W205614/packages/container/package/causelume-app) · [agent Package](https://github.com/users/W205614/packages/container/package/causelume-agent)
 
 ### 访问与登录
 
@@ -172,7 +172,7 @@ python scripts/e2e.py --env-file .env --expect-mode offline
 - **端口被占用？** 在 `.env` 修改 `APP_PORT` 或 `CHECKOUT_PORT` 后重新运行启动命令。相应调整访问地址；验收脚本可用 `--app`、`--checkout` 指定新地址。
 - **服务未进入 healthy？** 用 `docker compose logs --tail 100 app agent checkout` 查看启动日志，再按报错检查配置或 GHCR 镜像的下载连接。
 - **本地运行需要云主机、域名或 SMTP 吗？** 不需要，按快速开始使用 Docker Desktop 即可。配置 SMTP 后可将站内通知同时投递到邮箱。
-- **如何切换模型模式？** 默认使用 `AGENT_MODE=offline`。设置模型密钥、预算、`AGENT_MODE=holmes` 和 `COMPOSE_PROFILES=holmes` 后，重新创建容器；本机覆盖文件中的模式设置也需同步调整。
+- **如何切换模型模式？** 默认使用 `AGENT_MODE=offline`。设置模型密钥、`AGENT_MODE=holmes` 和 `COMPOSE_PROFILES=holmes` 后，重新创建容器。本机覆盖文件中的模式设置也需同步调整。每日预算留空时应用按不限额运行，仍记录待核对费用。
 - **如何反馈问题？** 提供提交号或镜像摘要、复现步骤和脱敏日志。配置排查见 [安全说明](backend/SECURITY.md) 和 [运维手册](docs/operations.md)。
 
 更多配置、接口和操作说明见 [文档导航](docs/README.md)。参与开发见 [贡献指南](CONTRIBUTING.md)，安全问题通过 [私密报告流程](SECURITY.md) 反馈。
@@ -193,7 +193,7 @@ python scripts/e2e.py --env-file .env --expect-mode offline
 | SMTP | production.env 的 SMTP_HOST/PORT/USERNAME/FROM，secrets/SMTP_PASSWORD | 使用服务商授权凭据。登录账户安全页设置收件邮箱；发出测试通知，核对实际收件和投递状态。 |
 | 异地备份 | production.env 的 RESTIC_REPOSITORY，secrets/RESTIC_PASSWORD、AWS_ACCESS_KEY_ID、AWS_SECRET_ACCESS_KEY | 初始化专用 restic 仓库，执行首次备份、隔离恢复；再启用每12小时备份与每月恢复演练定时器。 |
 | 外部探测 | heartbeat.env、production.env 的 BACKUP_HEARTBEAT_URL | 使用机外心跳服务检查平台运行和备份，配置周期与宽限，并验证心跳停止后的告警。 |
-| 真实模型 | secrets/OPENAI_API_KEY、AGENT_MODE=holmes、COMPOSE_PROFILES=holmes、预算变量 | 使用专用密钥，填写每日额度和单次预留。调查由人发起，按供应商计费；未知费用保留额度待核对。 |
+| 真实模型 | secrets/OPENAI_API_KEY、AGENT_MODE=holmes、COMPOSE_PROFILES=holmes | 使用专用密钥。调查由人发起，按供应商计费。可选配置每日额度与单次预留。 |
 | 实际应用 | 服务目录和 deployment/observability 配置 | 注册 Prom 抓取目标和 Alloy 日志标签；在页面绑定批准的 prom-loki 数据源、serviceLabel 与 environment，检测连接后演练一次真实故障。 |
 
 首次准备服务器配置：
@@ -238,7 +238,7 @@ flowchart LR
     App --> Agent[agent 取证与分析]
     Agent --> Checkout[checkout 示例指标与日志]
     Agent -. 可选冻结证据工具 .-> Holmes[HolmesGPT]
-    Holmes -. 显式启用并配置预算 .-> Model[外部模型 API]
+    Holmes -. 显式启用 .-> Model[外部模型 API]
 ```
 
 <details>
@@ -266,7 +266,7 @@ flowchart LR
 
 </details>
 
-每次调查冻结服务范围和时间窗口，并展示来源缺失、样本截断及模型执行状态。平台预算控制调查准入，实际费用以供应商账单核对。备份策略、恢复目标和扩容条件见 [运维手册](docs/operations.md)。
+每次调查冻结服务范围和时间窗口，并展示来源缺失、样本截断及模型执行状态。配置每日预算后，平台会在提交时检查额度。实际费用以供应商账单核对。备份策略、恢复目标和扩容条件见 [运维手册](docs/operations.md)。
 
 ## 源码阅读入口
 
@@ -329,4 +329,4 @@ python scripts/verify_candidate.py
 
 本项目自有代码和素材采用 [MIT 许可证](LICENSE)，Copyright (c) 2026 W205614。第三方依赖和独立运行的外部组件保留各自许可证，详见 [第三方说明](THIRD_PARTY_NOTICES.md)。
 
-v1.2.1 镜像的 [第三方对应源码包](https://github.com/W205614/Causelume/releases/download/v1.2.1/causelume-v1.2.1-third-party-sources.zip) 可用 [本版 SHA256SUMS](https://github.com/W205614/Causelume/releases/download/v1.2.1/SHA256SUMS) 校验。
+v1.2.2 镜像的 [第三方对应源码包](https://github.com/W205614/Causelume/releases/download/v1.2.2/causelume-v1.2.2-third-party-sources.zip) 可用 [本版 SHA256SUMS](https://github.com/W205614/Causelume/releases/download/v1.2.2/SHA256SUMS) 校验。
