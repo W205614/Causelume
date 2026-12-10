@@ -12,12 +12,15 @@
 
 ## 运行
 
-从仓库根目录使用 Python 3.13。输出建议存入新的 `.local/` 子目录。
+从 Git 检出的源码根目录使用 Python 3.13，建议在虚拟环境安装依赖。运行清单会记录 Git 提交和源文件摘要。使用新的输出目录，并将评测文件排除在 Git 提交之外。
 
 ```sh
 python -m pip install -r agent/requirements.txt
-python agent/evaluate.py run --output .local/evaluation
+python agent/evaluate.py run --model offline --output .local/evaluation
+python agent/evaluate.py report --output .local/evaluation
 ```
+
+离线模式无需模型密钥，12 个诊断用例各回放一次，并运行 3 项策略检查。未填写匿名评分时，报告将诊断结果标为「待评分」。
 
 真实模型评测使用启用了鉴权的隔离 Holmes，加载[冻结工具](../agent/holmes-observations.yaml)和[模型清单](../agent/holmes-models.yaml)，通过官方 Responses API。将隔离服务绑定到回环地址，设置环境变量 `HOLMES_API_KEY`。运行器默认连接 `http://127.0.0.1:5050`，可用 `--holmes-url` 改为隔离实例的地址。
 
@@ -47,7 +50,7 @@ python agent/evaluate.py review --output .local/evaluation --file .local/review.
 python agent/evaluate.py report --output .local/evaluation --file .local/review.json
 ```
 
-默认采用当前提示词，每案 3 次。`--case` 可重复传入以筛选用例，`--workers` 可调整并发。同一输出目录中的同一模型和提示版本使用一个运行器。复验原始和压缩提示词时分别使用 `--prompt original` 和 `--prompt compact`。
+真实模型默认采用当前提示词，每案 3 次。`--case` 可重复传入以筛选用例，`--workers` 可调整模型组的并发。同一输出目录中的同一模型和提示版本使用一个运行器。复验原始和压缩提示词时分别使用 `--prompt original` 和 `--prompt compact`。
 
 生成请求前写入提交标记。恢复时，已完成与已提交但状态未知的记录保留原样，继续运行未提交的计划项。链路补验使用独立输出目录并保留原始失败记录。输出包含逐次 JSON、运行清单、输入摘要、匿名评分、`results.json`、`summary.json` 和 `report.md`。
 

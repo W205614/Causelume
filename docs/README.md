@@ -16,8 +16,8 @@
 | 开发或验证控制台 | [前端说明](../frontend/README.md) |
 | 回放冻结证据并对比模型质量与成本 | [Agent 诊断评测](agent-evaluation.md) |
 | 核对当前版本、变更说明和镜像摘要 | [v1.3.0 Release](https://github.com/W205614/Causelume/releases/tag/v1.3.0) · [镜像清单](https://github.com/W205614/Causelume/releases/download/v1.3.0/images.json) |
-| 查阅 v1.3.0 三模型对照与用量数据 | [v1.3.0 评测结果](release-1.3.0.md) |
-| 查阅 v1.1.1 补丁及其制品 | [v1.1.1 Release](https://github.com/W205614/Causelume/releases/tag/v1.1.1) |
+| 查阅 v1.3.0 三模型对照、用量数据与正式镜像验收 | [v1.3.0 评测与验收](release-1.3.0.md) |
+| 查阅历史发布及制品 | [v1.2.2 Release](https://github.com/W205614/Causelume/releases/tag/v1.2.2) · [v1.2.0 Release](https://github.com/W205614/Causelume/releases/tag/v1.2.0) · [v1.1.1 Release](https://github.com/W205614/Causelume/releases/tag/v1.1.1) |
 | 核对 v1.1.0 正式镜像的真实模型、取证窗口和报告回读 | [v1.1.0 补验记录](release-1.1.0.md) |
 | 查阅 v1.0.3 的安全修复和真实模型验收 | [v1.0.3 发布验证](release-1.0.3.md) |
 | 核对告警重投修复、镜像分发与验证范围 | [v1.0.2 发布检查](release-1.0.2.md) |

@@ -75,7 +75,9 @@ Mailpit用于本地SMTP协议和业务记录测试。配置服务商后，验证
 
 默认 `AGENT_MODE=offline`。准备有效凭据后，将 `OPENAI_API_KEY` 写入专用 secret，设置 `AGENT_MODE=holmes` 和 `COMPOSE_PROFILES=holmes`。重建相应容器后，从工单人工发起。先由数据所有者批准服务和来源标识、时间窗口、指标与脱敏事件的外发，核对供应商留存和费用限制。
 
-`MODEL_DAILY_BUDGET_USD` 留空时，调查按不限额运行，并写入待核对的费用记录。需要启用每日预算时，同时填写 `MODEL_DAILY_BUDGET_USD` 和 `MODEL_RESERVATION_USD`。Java 在提交事务中写入模型调用授权，切换至 Holmes 模式前创建且没有授权记录的任务仍会被 Agent 拒绝。上下文限制 16384，输出限制 1200，最多 4 步。管理员根据供应商账单核对未知费用。
+在 `production.env` 用 `HOLMES_MODEL` 选择模型，默认 `openai/gpt-6.1-sol`。取值必须与部署版本的模型清单键完全一致。更改后沿用当前生产 Compose 文件及覆盖配置，重新创建 Agent。上下文限制为 16384，输出限制为 1200，最多 4 步。 [模型清单](../agent/holmes-models.yaml) · [调查调用契约](../agent/README.md#模型与费用)
+
+`MODEL_DAILY_BUDGET_USD` 留空时，应用不限制每日额度，仍写入待核对的费用记录。需要启用每日预算时，同时填写 `MODEL_DAILY_BUDGET_USD` 和 `MODEL_RESERVATION_USD`。Java 在提交事务中写入模型调用授权，切换至 Holmes 模式前创建且没有授权记录的任务仍会被 Agent 拒绝。平台管理员在「模型预算 → 按模型统计」查看当天 UTC 账本日的调用、输入和输出 token、估算及已记录的实际费用，再按供应商账单核对未知费用。
 
 ## 初始化和启用异地备份
 

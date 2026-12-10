@@ -8,7 +8,7 @@ Causelume 面向个人开发者和小团队，将告警、工单、AI 故障调�
 
 当前版本：[v1.3.0](https://github.com/W205614/Causelume/releases/tag/v1.3.0)。应用通过公开 Docker/OCI 镜像分发，源码和第三方对应源码随 Release 提供。
 
-v1.3.0 加入冻结证据回放、真实模型对照和按模型汇总用量。[本版评测结果](docs/release-1.3.0.md) · [复跑说明](docs/agent-evaluation.md)
+v1.3.0 加入冻结证据回放、逐案盲评和模型用量统计。正式镜像已在隔离数据上用真实模型完成 Checkout 故障调查、恢复关单和重启读回。 [本版评测与验收结果](docs/release-1.3.0.md) · [复跑说明](docs/agent-evaluation.md)
 
 - **体验界面**　打开部署后的 `/?demo=1`。页面标记「模拟数据」，可以试派工和调查；刷新会重置样例。
 - **验证完整流程**　使用默认的离线模式。示例 checkout 会真正返回 503、生成日志与指标，Python 使用规则分析，全程无需模型密钥。
@@ -57,7 +57,7 @@ v1.1.0 正式镜像曾在隔离环境通过一次真实模型调查。使用合�
 | 告警与通知 | Alertmanager 发生/恢复、去重、服务和环境映射、维护静默、站内消息及邮件投递状态 |
 | 值班与工单 | 我的待处理、未分派、待验证恢复。处理中转派并通知新负责人。保存恢复依据、结构化复盘和我的改进事项 |
 | 服务与取证 | 检测 Prometheus/Loki 是否有匹配样本。发起调查前确认数据源、模式和查询窗口。每次调查保留独立证据和人工反馈 |
-| 费用核对 | 人工发起模型调查、未知费用留待人工核对，可选每日预算 |
+| 评测与费用 | 在同一批冻结证据上对比模型质量、用量与耗时。平台管理员在「模型预算」查看当天 UTC 账本日的各模型 token、估算费用和已对账金额，可设置每日预算 |
 | 数据与恢复 | H2→PostgreSQL 核对迁移、加密备份、隔离恢复演练。管理员可查看已配置部署的备份、恢复和心跳状态 |
 
 ## 快速开始
@@ -104,12 +104,12 @@ docker compose up -d --no-build --wait --wait-timeout 180 app agent checkout
 
 执行 `docker compose ps`，确认 `app`、`agent`、`checkout` 三个服务均为 `healthy`。
 
-以上命令获取 v1.3.0 的部署文件。`checkout` 使用与 `agent` 相同的镜像，通过独立命令启动示例服务。
+以上命令使用 v1.3.0 Tag 的部署文件。`checkout` 使用与 `agent` 相同的镜像，通过独立命令启动示例服务。
 
-| Compose 服务 | 默认公开镜像 | 不可变摘要 |
-|---|---|---|
-| `app` | `ghcr.io/w205614/causelume-app:v1.3.0` | 见本版镜像清单 |
-| `agent`、`checkout` | `ghcr.io/w205614/causelume-agent:v1.3.0` | 见本版镜像清单 |
+| Compose 服务 | 默认公开镜像 |
+|---|---|
+| `app` | `ghcr.io/w205614/causelume-app:v1.3.0` |
+| `agent`、`checkout` | `ghcr.io/w205614/causelume-agent:v1.3.0` |
 
 App 和 Agent 均提供版本标签与对应的完整源码提交号标签。[Release 镜像清单](https://github.com/W205614/Causelume/releases/download/v1.3.0/images.json)记录源码提交和不可变摘要。[app Package](https://github.com/users/W205614/packages/container/package/causelume-app) · [agent Package](https://github.com/users/W205614/packages/container/package/causelume-agent)
 
@@ -129,7 +129,7 @@ App 和 Agent 均提供版本标签与对应的完整源码提交号标签。[Re
 <details>
 <summary>已有部署与本机配置</summary>
 
-已有 `.env` 时跳过初始化，沿用现有账户和数据。升级前备份数据库并在副本上验证迁移，更新镜像后重新创建容器。操作步骤见 [数据迁移](backend/STORAGE.md) 和 [运维手册](docs/operations.md)。
+已有 `.env` 时跳过初始化。升级前备份数据库并在副本上验证迁移。使用与原部署相同的 Compose 项目名和业务卷，更新镜像后重新创建容器。应用继续使用业务库中已保存的账户。 [数据迁移](backend/STORAGE.md) · [运维手册](docs/operations.md)
 
 `.env` 中的 `APP_IMAGE` 和 `AGENT_IMAGE` 未设置或留空时使用上表的版本标签。需要按摘要锁定时，使用目标 Release 镜像清单中的完整 `registryReference`，再执行拉取和启动命令。已有数据库继续使用原账号密码。
 
@@ -152,7 +152,7 @@ App 和 Agent 均提供版本标签与对应的完整源码提交号标签。[Re
 
 ## 完成一条故障流程
 
-本地首次体验时，在项目根目录执行：
+在新建的本地体验实例或隔离测试实例中，从源码根目录执行：
 
 ~~~sh
 python scripts/e2e.py --env-file .env --expect-mode offline
@@ -174,7 +174,7 @@ python scripts/e2e.py --env-file .env --expect-mode offline
 - **端口被占用？** 在 `.env` 修改 `APP_PORT` 或 `CHECKOUT_PORT` 后重新运行启动命令。相应调整访问地址；验收脚本可用 `--app`、`--checkout` 指定新地址。
 - **服务未进入 healthy？** 用 `docker compose logs --tail 100 app agent checkout` 查看启动日志，再按报错检查配置或 GHCR 镜像的下载连接。
 - **本地运行需要云主机、域名或 SMTP 吗？** 不需要，按快速开始使用 Docker Desktop 即可。配置 SMTP 后可将站内通知同时投递到邮箱。
-- **如何切换模型模式？** 默认使用 `AGENT_MODE=offline`。设置模型密钥、`AGENT_MODE=holmes` 和 `COMPOSE_PROFILES=holmes` 后，重新创建容器。本机覆盖文件中的模式设置也需同步调整。每日预算留空时应用按不限额运行，仍记录待核对费用。
+- **如何切换模型或查看用量？** 本地在 `.env` 设置 `OPENAI_API_KEY`、`AGENT_MODE=holmes` 和 `COMPOSE_PROFILES=holmes`。`HOLMES_MODEL` 默认是 `openai/gpt-6.1-sol`，可以选用本版模型清单中的其他精确名称。同步更新覆盖文件中的模式设置，再运行 `docker compose up -d --no-build --wait --wait-timeout 240 app agent checkout holmes` 应用配置。平台管理员可在「模型预算」查看用量和核对费用。 [模型清单](agent/holmes-models.yaml) · [Linux 模型与预算配置](docs/production-setup.md#模型和预算)
 - **如何反馈问题？** 提供提交号或镜像摘要、复现步骤和脱敏日志。配置排查见 [安全说明](backend/SECURITY.md) 和 [运维手册](docs/operations.md)。
 
 更多配置、接口和操作说明见 [文档导航](docs/README.md)。参与开发见 [贡献指南](CONTRIBUTING.md)，安全问题通过 [私密报告流程](SECURITY.md) 反馈。

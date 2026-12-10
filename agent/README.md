@@ -31,7 +31,7 @@ Java 绑定服务的数据源、`service` 和 `environment` 标签，并创建�
 
 `holmes-observations.yaml` 的 `llm_instructions` 将调查范围限定为本次采集的冻结证据。Holmes 内置工具按设计停用。来源失败、无样本或日志截断时，报告应说明证据覆盖范围，并将人工核查建议限定在原证据源的连通性、查询范围和原始记录。断网协议测试检查这些约束实际进入模型请求。
 
-使用与部署版本匹配的 `agent/holmes-observations.yaml`。Compose 将它只读挂载到 Holmes，更新配置后重启 Holmes 即可加载。v1.0.3 Tag 保存当时的原配置，v1.2.1 Tag 已包含后续调查提示修正。应用侧 `promptVersion` 仍标识冻结请求格式，配置变更需同时结合实际 YAML 版本追溯。
+使用与部署版本匹配的 `agent/holmes-observations.yaml` 和 `agent/holmes-models.yaml`。两份文件由 Compose 只读挂载到 Holmes，更新文件后重启 Holmes 加载。应用侧 `promptVersion` 标识冻结请求格式，追溯调查时同时核对实际加载的 YAML 版本。 [v1.3.0 提示词评测与变更](../docs/release-1.3.0.md#真实模型对照)
 
 应用先核验已认证的 `GET /api/info?detail=full`，再调用 `POST /api/chat`。两份结构化视图随该次 HTTP 请求以 Base64URL 传输，每份 UTF-8 原文最多 1800 字节，任务摘要最多 6144 字节。工具只解码请求内的冻结视图，没有访问源端的令牌或动态 URL。工具头在 shell 渲染前通过 URL 编码，解码时严格检查 Base64 字符。每次成功调用保存来源、调用 ID 与完整输出，且逐字核对实际返回值与本次快照。来源或内容不匹配会使调查失败。[上游头部传递](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/docs/data-sources/header-propagation.md) · [工具返回契约](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/holmes/core/models.py)
 
