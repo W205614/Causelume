@@ -5,7 +5,7 @@ RUN python -m pip install --no-cache-dir --target /opt/dependencies -r /tmp/requ
 
 FROM python AS runtime
 RUN apk add --no-cache --upgrade busybox=1.37.0-r32 busybox-binsh=1.37.0-r32 ssl_client=1.37.0-r32 \
-    zlib=1.4-r0 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0
+    zlib=1.4-r0 libcrypto3=3.5.10-r0 libssl3=3.5.10-r0 sqlite-libs=3.54.1-r0
 # Dependencies are installed during the build, so the runtime can omit pip.
 RUN python -m pip uninstall --yes pip && rm -r /usr/local/lib/python3.13/ensurepip
 ENV PYTHONPATH=/opt/dependencies PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 BIND_HOST=0.0.0.0
