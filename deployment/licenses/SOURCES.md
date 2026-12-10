@@ -11,10 +11,10 @@ The release matching the image's `org.opencontainers.image.version` label provid
 
 https://github.com/W205614/Causelume/releases
 
-For the v1.2.2 release, download the
-[v1.2.2 corresponding source ZIP](https://github.com/W205614/Causelume/releases/download/v1.2.2/causelume-v1.2.2-third-party-sources.zip)
+For the v1.3.0 release, download the
+[v1.3.0 corresponding source ZIP](https://github.com/W205614/Causelume/releases/download/v1.3.0/causelume-v1.3.0-third-party-sources.zip)
 and verify it against
-[v1.2.2 SHA256SUMS](https://github.com/W205614/Causelume/releases/download/v1.2.2/SHA256SUMS).
+[v1.3.0 SHA256SUMS](https://github.com/W205614/Causelume/releases/download/v1.3.0/SHA256SUMS).
 
 The bundle's `manifest.json` binds the collected sources to the actual app and
 agent image IDs and records each download URL, size, SHA-256, and available

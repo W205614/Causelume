@@ -77,6 +77,8 @@ Web 页面和 `/api` 同源。带请求体的 POST 使用 `application/json`。�
 
 Java 将服务器端 AGENT_TOKEN 作为 Bearer 凭据，向 AGENT_URL 的 /investigate 发送字符串 taskId、服务名称 service。连接限时 3 秒，单次响应限时 95 秒。成功返回必须匹配 taskId，含 mode(offline/holmes)、非空 evidence（每项包括 source、detail）、possibleCause、uncertainty、recommendation。Java 校验后存储。422、504、服务不可达及无效数据会留下失败记录。反馈及任务创建记录于操作审计。DEMO_URL 的 /logs、/metrics 使用独立 EVIDENCE_TOKEN，只读代理的响应限时 5 秒。
 
+平台管理员读取已入账的任务时，`GET /api/tasks/{id}` 另返回 `modelBilling`，包含 `state` 和 `actualUsd`。`GET /api/budget` 返回 `usageDateUtc` 和按模型聚合的 `usageByModel`。各组含调查、调用、跳过和调用未知数量，以及输入/输出 token、估算费用和实际核对金额。每项金额或用量都有对应的已记录数量，整组缺失时该项总量为 `null`。已有的预留列表和人工核对接口继续可用。
+
 ## 分页和概览
 
 `GET /api/users`、`/api/services` 使用 `afterId` 和 `limit` 分页，`limit` 默认为 100，范围 1–100。存在下一页时 `X-Next-Cursor` 返回下次使用的 `afterId`，`Link` 头保留所选 `teamId`。

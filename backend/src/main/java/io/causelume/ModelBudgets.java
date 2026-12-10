@@ -3,12 +3,16 @@ package io.causelume;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.env.Environment;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @RestController
@@ -71,13 +75,76 @@ class ModelBudgets {
         }
     }
 
-    @GetMapping Object overview(HttpServletRequest req) {
+    @GetMapping @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    Object overview(HttpServletRequest req) {
         Access.actor(req).admin();
         String daily=env.getProperty("MODEL_DAILY_BUDGET_USD","").strip();
+        var today=LocalDate.now(ZoneOffset.UTC);
         return Map.of("mode",env.getProperty("AGENT_MODE","offline"),
             "dailyBudgetUsd",daily,
             "reservationUsd",daily.isEmpty() ? "" : env.getProperty("MODEL_RESERVATION_USD",""),
+            "usageDateUtc",today.toString(),"usageByModel",dailyUsage(today),
             "reservations",store.rows("select * from model_reservations order by task_id desc limit 100"));
+    }
+
+    record ModelUsage(String model,int investigations,int called,int skipped,int unknownExecution,
+                      Long inputTokens,int inputReported,Long outputTokens,int outputReported,
+                      BigDecimal estimatedUsd,int estimatedReported,BigDecimal actualUsd,int actualReported) {}
+
+    List<ModelUsage> dailyUsage(LocalDate date) {
+        var byModel=new TreeMap<String,UsageTotals>();
+        for(var row:store.rows("""
+            select t.analysis,r.actual_usd,r.state from model_reservations r join tasks t on t.id=r.task_id
+            where r.budget_date=?
+            """,date)) {
+            var analysis=row.get("analysis") instanceof String stored ? json.readTree(stored) : json.createObjectNode();
+            var usage=analysis.path("usage");
+            var execution=analysis.path("modelExecution").asString("");
+            var model=usage.path("model").asString("");
+            var skipped="skipped_no_evidence".equals(execution) || "offline".equals(execution);
+            var group=skipped ? "offline" : model;
+            var total=byModel.computeIfAbsent(group,key->new UsageTotals());
+            total.add(usage,skipped,"called".equals(execution)||!model.isBlank(),
+                      "SETTLED".equals(row.get("state")) ? (BigDecimal)row.get("actualUsd") : null);
+        }
+        return byModel.entrySet().stream().map(entry->entry.getValue().toUsage(entry.getKey())).toList();
+    }
+
+    private static class UsageTotals {
+        int investigations,called,skipped,inputReported,outputReported,estimatedReported,actualReported;
+        long inputTokens,outputTokens;
+        BigDecimal estimatedUsd=BigDecimal.ZERO,actualUsd=BigDecimal.ZERO;
+
+        void add(JsonNode usage,boolean skippedModel,boolean calledModel,BigDecimal actual) {
+            investigations++;
+            if(skippedModel) skipped++;
+            else if(calledModel) called++;
+            var input=usage.path("inputTokens");
+            if(input.isIntegralNumber() && input.canConvertToLong() && input.longValue()>=0) {
+                inputReported++;
+                inputTokens+=input.longValue();
+            }
+            var output=usage.path("outputTokens");
+            if(output.isIntegralNumber() && output.canConvertToLong() && output.longValue()>=0) {
+                outputReported++;
+                outputTokens+=output.longValue();
+            }
+            var estimated=usage.path("estimatedCostUsd");
+            if(skippedModel || (estimated.isNumber() && estimated.decimalValue().signum()>=0)) {
+                estimatedReported++;
+                if(!skippedModel) estimatedUsd=estimatedUsd.add(estimated.decimalValue());
+            }
+            if(actual!=null) {
+                actualReported++;
+                actualUsd=actualUsd.add(actual);
+            }
+        }
+
+        ModelUsage toUsage(String model) {
+            return new ModelUsage(model.isEmpty()?null:model,investigations,called,skipped,investigations-called-skipped,
+                inputReported==0?null:inputTokens,inputReported,outputReported==0?null:outputTokens,outputReported,
+                estimatedReported==0?null:estimatedUsd,estimatedReported,actualReported==0?null:actualUsd,actualReported);
+        }
     }
 
     private boolean validAmount(BigDecimal value) {

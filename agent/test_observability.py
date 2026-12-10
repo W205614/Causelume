@@ -152,8 +152,9 @@ class ObservabilityTests(unittest.TestCase):
         self.registry.write_text(json.dumps([self.profile]))
         with self.assertRaisesRegex(ValueError, "under SOURCE_SECRET_DIR"):
             load_sources()
-        self.assertEqual(usage("holmes")["status"], "unknown")
-        reported = usage("holmes", {"costs": {"prompt_tokens": 230, "completion_tokens": 41, "total_cost": 0.001}})
+        self.assertEqual(usage("holmes", model="openai/gpt-6.1-sol")["status"], "unknown")
+        reported = usage("holmes", {"costs": {"prompt_tokens": 230, "completion_tokens": 41, "total_cost": 0.001}},
+                         model="openai/gpt-6.1-sol")
         self.assertEqual((reported["inputTokens"], reported["outputTokens"]), (230, 41))
         self.assertEqual(reported["estimatedCostUsd"], 0.001)
         self.assertIsNone(reported["costUsd"])

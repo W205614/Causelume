@@ -107,6 +107,7 @@ services:
       AGENT_TOKEN_FILE: /run/secrets/AGENT_TOKEN
       SOURCE_REGISTRY_FILE: /etc/causelume/sources.json
       HOLMES_URL: http://holmes:5050
+      HOLMES_MODEL: ${HOLMES_MODEL:-openai/gpt-6.1-sol}
       HOLMES_API_KEY_FILE: /run/secrets/HOLMES_API_KEY
     secrets: [AGENT_TOKEN, HOLMES_API_KEY]
     volumes: [./deployment/observability/sources.json:/etc/causelume/sources.json:ro]
@@ -151,13 +152,16 @@ services:
       LITELLM_LOCAL_MODEL_COST_MAP: "True"
       OPENAI_BASE_URL: https://api.openai.com/v1
       HOLMES_CONFIGPATH_DIR: /etc/causelume
+      MODEL_LIST_FILE_LOCATION: /etc/causelume/models.yaml
       OVERRIDE_MAX_CONTENT_SIZE: "16384"
       OVERRIDE_MAX_OUTPUT_TOKEN: "1200"
       ENABLE_CONVERSATION_HISTORY_COMPACTION: "false"
       LLM_REQUEST_TIMEOUT: "60"
       LLM_RATE_LIMIT_MAX_WAIT_SECONDS: "0"
     secrets: [HOLMES_API_KEY, OPENAI_API_KEY]
-    volumes: [./agent/holmes-observations.yaml:/etc/causelume/config.yaml:ro]
+    volumes:
+      - ./agent/holmes-observations.yaml:/etc/causelume/config.yaml:ro
+      - ./agent/holmes-models.yaml:/etc/causelume/models.yaml:ro
     networks: [backend, edge]
     mem_limit: 1536m
     healthcheck:

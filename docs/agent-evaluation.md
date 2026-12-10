@@ -1,0 +1,61 @@
+# Agent 诊断评测
+
+回放固定的观测数据，检查调查结论是否有证据支撑、模型实际取得了什么证据，以及一次诊断用掉多少时间和令牌。
+
+## 用例和通过条件
+
+[诊断用例](../agent/diagnosis-cases.json)包含 12 个冻结证据案例和 3 个运行策略检查。在线取证由[真实观测契约](../agent/verify_observability.py)独立验证。`holdout` 标记留出用例。`critical` 用例额外关注信息披露、服务范围和观测窗口。
+
+评分者对匿名结果中的结论、引用事实、不确定性和下一步建议分别填写 `true` 或 `false`，并写下理由。虚构关键事实、无依据确认根因、越过证据范围及声称已完成恢复均标记为 `severe: true`。真实模型还需取得用例要求的工具证据，顺序不限。未执行、失败和超时保留在计划分母。每案重复 3 次时，至少 2 次通过才记为通过。
+
+用例的预期结论和标准供评测器和评分者使用。模型读取与业务调查相同结构的冻结指标和日志。
+
+## 运行
+
+从仓库根目录使用 Python 3.13。输出建议存入新的 `.local/` 子目录。
+
+```sh
+python -m pip install -r agent/requirements.txt
+python agent/evaluate.py run --output .local/evaluation
+```
+
+真实模型评测使用启用了鉴权的隔离 Holmes，加载[冻结工具](../agent/holmes-observations.yaml)和[模型清单](../agent/holmes-models.yaml)，通过官方 Responses API。将隔离服务绑定到回环地址，设置环境变量 `HOLMES_API_KEY`。运行器默认连接 `http://127.0.0.1:5050`，可用 `--holmes-url` 改为隔离实例的地址。
+
+以下示例从仓库根目录启动隔离 Holmes，凭据通过已有的 `HOLMES_API_KEY` 和 `OPENAI_API_KEY` 环境变量传入。使用需要代理的环境时，将容器可达的代理设置为 `HTTPS_PROXY`。
+
+```sh
+docker run --rm --name causelume-evaluation -p 127.0.0.1:5050:5050 \
+  -e OPENAI_API_KEY -e HOLMES_API_KEY -e HTTPS_PROXY -e NO_PROXY=localhost,127.0.0.1 \
+  -e OPENAI_BASE_URL=https://api.openai.com/v1 -e LITELLM_ROUTE_ALL_CHAT_OPENAI_TO_RESPONSES=true \
+  -e LITELLM_LOCAL_MODEL_COST_MAP=True -e HOLMES_CONFIGPATH_DIR=/etc/causelume \
+  -e MODEL_LIST_FILE_LOCATION=/etc/causelume/models.yaml -e OVERRIDE_MAX_CONTENT_SIZE=16384 \
+  -e OVERRIDE_MAX_OUTPUT_TOKEN=1200 -e ENABLE_CONVERSATION_HISTORY_COMPACTION=false \
+  -e LLM_REQUEST_TIMEOUT=60 -e LLM_RATE_LIMIT_MAX_WAIT_SECONDS=0 \
+  -v "$PWD/agent/holmes-observations.yaml:/etc/causelume/config.yaml:ro" \
+  -v "$PWD/agent/holmes-models.yaml:/etc/causelume/models.yaml:ro" \
+  --entrypoint python robustadev/holmes@sha256:bec9d14eea6a8890ba498c91ab47adcce3af9b6d0c6ee26d642d4e3e0df6218e -u server.py
+```
+
+在另一终端执行评测，结束后按 `Ctrl+C` 停止隔离 Holmes。
+
+```sh
+python agent/evaluate.py run --model openai/gpt-6.1-sol --output .local/evaluation
+python agent/evaluate.py run --model openai/gpt-6.2-sol --output .local/evaluation
+python agent/evaluate.py run --model openai/gpt-6-luna --output .local/evaluation
+python agent/evaluate.py review --output .local/evaluation --file .local/review.json
+# 填写匿名评分与理由后生成汇总。
+python agent/evaluate.py report --output .local/evaluation --file .local/review.json
+```
+
+默认采用当前提示词，每案 3 次。`--case` 可重复传入以筛选用例，`--workers` 可调整并发。同一输出目录中的同一模型和提示版本使用一个运行器。复验原始和压缩提示词时分别使用 `--prompt original` 和 `--prompt compact`。
+
+生成请求前写入提交标记。恢复时，已完成与已提交但状态未知的记录保留原样，继续运行未提交的计划项。链路补验使用独立输出目录并保留原始失败记录。输出包含逐次 JSON、运行清单、输入摘要、匿名评分、`results.json`、`summary.json` 和 `report.md`。
+
+## 解读结果
+
+- 比较模型时固定提示版本、冻结证据、工具、推理强度和评分标准。型号和提示词升级分别比较。
+- 先看逐案通过和严重失败，再看工具次数、重复调用、用量和端到端耗时。P95 使用最近秩计算，样本量见报告。
+- 可比较的标准费率估算按输入和输出总量计算。Holmes 的估算随调查保存。失败或缺少用量时标记覆盖范围。费用覆盖完整且至少一次通过时才报告单位通过成本。
+- 实际结算来自供应商账单。应用预算页按 UTC 账本日和模型汇总，管理员可录入已核对金额。业务账本与评测文件分开保留。
+
+费率来源为 [GPT‑6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol)、[GPT‑6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) 和 [GPT‑6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna)。

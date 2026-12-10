@@ -265,7 +265,7 @@ def manifest(root, jar, runtime, agent_runtime, backup_image, keys, app_image=No
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--jar", type=Path, default=ROOT / "backend/target/causelume-1.2.2.jar")
+    parser.add_argument("--jar", type=Path, default=ROOT / "backend/target/causelume-1.3.0.jar")
     parser.add_argument("--runtime-image", default=RUNTIME, help="Java 21 runtime image. The mounted JAR supplies the application.")
     parser.add_argument("--agent-runtime", help="existing Python image with agent requirements; mount current source code")
     parser.add_argument("--app-image", help="run the application from a locally available OCI candidate or published reference")

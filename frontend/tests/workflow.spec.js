@@ -52,7 +52,11 @@ test("投递异常翻页保持管理范围，核对预算可填写六位小数",
       id: 9, recipientId: 8, eventType: "ALERT", ticketId: 7, mailStatus: "UNKNOWN", attempts: 1,
       message: params.has("afterId") && params.get("scope") === "delivery" ? "较早的异常" : "首条异常"
     }], nextCursor: params.has("afterId") ? null : 9 } };
-    if (path === "/budget") return { body: { mode: "offline", reservations: [{ taskId: 5, state: "UNKNOWN", reservedUsd: 1 }] } };
+    if (path === "/budget") return { body: { mode: "holmes", usageDateUtc: "2026-12-10", usageByModel: [{
+      model: "gpt-6.2-sol", investigations: 2, called: 2, skipped: 0, unknownExecution: 0,
+      inputTokens: 120, inputReported: 1, outputTokens: 20, outputReported: 1,
+      estimatedUsd: 0.001, estimatedReported: 1, actualUsd: null, actualReported: 0
+    }], reservations: [{ taskId: 5, state: "UNKNOWN", reservedUsd: 1 }] } };
     if (path === "/budget/5/reconcile") { amount = body.actualCostUsd; return { body: { ok: true } }; }
   });
   await page.goto("/#notifications?scope=delivery");
@@ -60,6 +64,10 @@ test("投递异常翻页保持管理范围，核对预算可填写六位小数",
   await page.getByRole("link", { name: "更早通知" }).click();
   await expect(page.getByText("较早的异常")).toBeVisible();
   await page.getByRole("link", { name: "模型预算" }).click();
+  await expect(page.getByText("2026-12-10 UTC 账本日")).toBeVisible();
+  await expect(page.getByText("gpt-6.2-sol", { exact: true })).toBeVisible();
+  await expect(page.getByText(/输入 token 120 \(1\/2 已记录\)/)).toBeVisible();
+  await expect(page.getByText(/估算 \$0\.001 .*已核对 未知/)).toBeVisible();
   await button(page, "核对费用").click();
   await page.getByLabel("供应商实际费用（美元）").fill("0.123456");
   await page.getByLabel("核对依据").fill("模拟对账单");

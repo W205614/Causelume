@@ -35,11 +35,11 @@ Java 绑定服务的数据源、`service` 和 `environment` 标签，并创建�
 
 应用先核验已认证的 `GET /api/info?detail=full`，再调用 `POST /api/chat`。两份结构化视图随该次 HTTP 请求以 Base64URL 传输，每份 UTF-8 原文最多 1800 字节，任务摘要最多 6144 字节。工具只解码请求内的冻结视图，没有访问源端的令牌或动态 URL。工具头在 shell 渲染前通过 URL 编码，解码时严格检查 Base64 字符。每次成功调用保存来源、调用 ID 与完整输出，且逐字核对实际返回值与本次快照。来源或内容不匹配会使调查失败。[上游头部传递](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/docs/data-sources/header-propagation.md) · [工具返回契约](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/holmes/core/models.py)
 
-模型配置使用 `holmes-observations.yaml`。`gpt-6.1-sol` 通过 `LITELLM_ROUTE_ALL_CHAT_OPENAI_TO_RESPONSES=true` 走官方 Responses API。生产部署使用 `max_steps: 4`、`OVERRIDE_MAX_CONTENT_SIZE=16384`、`OVERRIDE_MAX_OUTPUT_TOKEN=1200` 和 `ENABLE_CONVERSATION_HISTORY_COMPACTION=false`。上下文预算包含上游框架提示和工具响应。源响应每项上限 128 KiB、Holmes 响应上限 512 KiB；最多保存 2 项初始证据、8 项实际调用结果和 3 段各不超过 2000 个码点的建议。[OpenAI 模型文档](https://developers.openai.com/api/docs/models/gpt-6.1-sol) · [Holmes 用量和上下文实现](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/holmes/core/llm.py)
+`HOLMES_MODEL` 默认使用 `openai/gpt-6.1-sol`，取值必须与 `holmes-models.yaml` 的模型键精确匹配。Agent 在发出 `/api/chat` 前核对该模型已登记，并显式指定模型。`LITELLM_ROUTE_ALL_CHAT_OPENAI_TO_RESPONSES=true` 使用官方 Responses API。生产部署使用 `max_steps: 4`、`OVERRIDE_MAX_CONTENT_SIZE=16384`、`OVERRIDE_MAX_OUTPUT_TOKEN=1200` 和 `ENABLE_CONVERSATION_HISTORY_COMPACTION=false`。上下文预算包含上游框架提示和工具响应。源响应每项上限 128 KiB、Holmes 响应上限 512 KiB。最多保存 2 项初始证据、8 项实际调用结果和 3 段各不超过 2000 个码点的建议。[OpenAI 模型文档](https://developers.openai.com/api/docs/models/gpt-6.1-sol) · [Holmes 用量和上下文实现](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/holmes/core/llm.py)
 
 本地和生产编排设置 `LLM_REQUEST_TIMEOUT=60` 和 `LLM_RATE_LIMIT_MAX_WAIT_SECONDS=0`。单次模型请求限时 60 秒，Holmes 隐式重试关闭。Agent 等待工具检查和调查响应的超时分别为 10 秒和 80 秒。调查超时后保留费用记录，由管理员核查实际执行和费用。断网回归连接返回 503 的模型协议替身，确认只发送一次请求并报告失败。本机需要通过代理访问供应商时，配置容器可达的 `HOLMES_HTTPS_PROXY`。
 
-`usage` 记录配置模型名、提示版本 `frozen-observations-v2` 及上游返回的汇总输入/输出令牌。缺失或仅有上游默认零值时记为 `null`。`estimatedCostUsd` 保存上游正数估算。真实模型执行后 `costUsd=null`，管理员根据供应商账单核对费用。确认未调用模型时记为 `costUsd=0`。启用每日预算后，单任务预留额用于平台准入。供应商账户限额由供应商管理。[上游锁定版本](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/poetry.lock) · [上游许可证](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/LICENSE)
+`usage` 记录模型名、提示版本、上游汇总的输入/输出令牌和可取得的缓存及推理令牌。常规调查为 `frozen-observations-v4`，含团队范围的快照为 `frozen-observations-v5`，要求结论明确团队与服务名称。缺失的总量记为 `null`。`estimatedCostUsd` 保存 Holmes 估算。真实模型执行后，管理员根据供应商账单在预算页核对，核对状态和金额单独保存在账本中。确认未调用模型时记为 `costUsd=0`。启用每日预算后，单任务预留额用于平台准入。供应商账户限额由供应商管理。[上游锁定版本](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/poetry.lock) · [上游许可证](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/LICENSE)
 
 ## Checkout 演示兼容
 
@@ -49,6 +49,8 @@ Java 绑定服务的数据源、`service` 和 `environment` 标签，并创建�
 
 ## 复验
 
+冻结证据回放、诊断盲评和三模型对照见 [Agent 诊断评测](../docs/agent-evaluation.md)。
+
 在 Python 3.13 虚拟环境运行 `python -m pip install -r agent/requirements.txt`，再从仓库根运行 `python -m unittest discover -s agent -v`。覆盖取证并发、窗口、上游故障、标签注入、重定向、保密、费用未知和未预留拒绝。执行 `python agent/verify_observability.py` 创建独立随机名的临时 Compose 项目，运行真实 Spring Boot、Prometheus、Alloy、Loki，逐项校验 `agent/evaluation-cases.json` 的 6 类事实与限制。测试端口由 Docker 分配至回环地址，结束后清除本次临时栈及其测试卷。
 
 独立上游工具黑盒不访问外网，使用回环模型替身。PowerShell 示例：
@@ -56,9 +58,11 @@ Java 绑定服务的数据源、`service` 和 `environment` 标签，并创建�
 ```powershell
 $fixture = (Resolve-Path agent/verify_holmes_snapshot.py).Path
 $config = (Resolve-Path agent/holmes-observations.yaml).Path
+$models = (Resolve-Path agent/holmes-models.yaml).Path
 docker run --rm --network none --pull never `
   --mount "type=bind,src=$fixture,dst=/contract/verify_holmes_snapshot.py,readonly" `
   --mount "type=bind,src=$config,dst=/contract/holmes-observations.yaml,readonly" `
+  --mount "type=bind,src=$models,dst=/contract/holmes-models.yaml,readonly" `
   --entrypoint python robustadev/holmes@sha256:bec9d14eea6a8890ba498c91ab47adcce3af9b6d0c6ee26d642d4e3e0df6218e `
   /contract/verify_holmes_snapshot.py
 ```

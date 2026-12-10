@@ -655,7 +655,8 @@ export function taskDetail(t, { tickets, admin, actorId }) {
     (r?.usage && (!r.modelExecution || r.modelExecution === "called") ?
       '<div class="snapshot">模型 ' + esc(r.usage.model || "未调用") + ' · 模板 ' + esc(r.usage.promptVersion || "未知") +
       ' · 输入 token ' + esc(r.usage.inputTokens ?? "未知") + ' · 输出 token ' + esc(r.usage.outputTokens ?? "未知") +
-      ' · 费用 $' + esc(r.usage.costUsd ?? "待供应商核对") + '</div>' : "") +
+      ' · 估算 ' + esc(r.usage.estimatedCostUsd == null ? "未知" : "$" + r.usage.estimatedCostUsd) +
+      (t.modelBilling ? ' · 实际 ' + esc(t.modelBilling.state === "SETTLED" ? "$" + t.modelBilling.actualUsd : "待供应商核对") : "") + '</div>' : "") +
     pending +
     (r ? '<div class="investigation">' + evidence + analysis + "</div>" : "") +
     panel(

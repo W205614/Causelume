@@ -47,19 +47,21 @@ jobs:
           python-version: "3.13"
       - run: python -m pip install -r agent/requirements.txt
       - run: python -m unittest discover -s agent -p 'test*.py'
+      - run: python agent/evaluate.py run --output "$RUNNER_TEMP/diagnosis-offline"
       - name: Verify Holmes tools without provider access
         run: |
           docker run --rm --network none --entrypoint python \
             -v "$PWD/agent/verify_holmes_snapshot.py:/contract/verify.py:ro" \
             -v "$PWD/agent/holmes-observations.yaml:/contract/holmes-observations.yaml:ro" \
+            -v "$PWD/agent/holmes-models.yaml:/contract/holmes-models.yaml:ro" \
             robustadev/holmes:0.46.0@sha256:bec9d14eea6a8890ba498c91ab47adcce3af9b6d0c6ee26d642d4e3e0df6218e /contract/verify.py
   deployment:
     runs-on: ubuntu-latest
     # Record the previous published baseline before building the current source.
     # The release promotion separately verifies the new default version after pushing it.
     env:
-      APP_IMAGE: ghcr.io/w205614/causelume-app@sha256:5fbaf4240e2632e2bc18428e6b57a74afdd3c02a0aad144413798776daa21cf9
-      AGENT_IMAGE: ghcr.io/w205614/causelume-agent@sha256:4b40a0e9ca9114c88dde2c7b3ae7464f4283e45854509bf5453653e5c5498930
+      APP_IMAGE: ghcr.io/w205614/causelume-app@sha256:0d07d03348cc94a277de4734daef741652ac3de9877afc0b69d63e14f80d3ea9
+      AGENT_IMAGE: ghcr.io/w205614/causelume-agent@sha256:9c68a9a4009834ca5e0ccaad3d0ad3c37525f23ce5310cf5b6d6e100ee2e75b2
     steps:
       - uses: actions/checkout@v7.0.1
       - run: python scripts/test_image_identity.py

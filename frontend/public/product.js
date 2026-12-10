@@ -43,7 +43,17 @@ export function notificationsPage(data) {
 }
 
 export function budgetPage({ budget }) {
-  return '<h1>模型预算</h1>' + panel("预留与核对",
+  const coverage = (value, count, total, unit = "") => value == null ? "未知" :
+    esc(unit + value) + ' (' + esc(count) + '/' + esc(total) + ' 已记录)';
+  const usage = budget.usageByModel ?? [];
+  return '<h1>模型预算</h1>' + (budget.usageDateUtc ? panel("按模型统计", '<p>' + esc(budget.usageDateUtc) + ' UTC 账本日</p>' +
+    (usage.length ? usage.map(row => '<p><strong>' + esc(row.model === "offline" ? "未调用模型" : row.model ?? "模型未记录") +
+      '</strong> · 调查 ' + esc(row.investigations) + ' · 已调用 ' + esc(row.called) + ' · 跳过 ' + esc(row.skipped) +
+      ' · 调用未知 ' + esc(row.unknownExecution) + '<br>输入 token ' + coverage(row.inputTokens, row.inputReported, row.investigations) +
+      ' · 输出 token ' + coverage(row.outputTokens, row.outputReported, row.investigations) +
+      '<br>估算 ' + coverage(row.estimatedUsd, row.estimatedReported, row.investigations, "$") +
+      ' · 已核对 ' + coverage(row.actualUsd, row.actualReported, row.investigations, "$") + '</p>').join("") :
+      '<p>当日暂无模型调查记录。</p>')) : "") + panel("预留与核对",
     '<p>模式 ' + esc(budget.mode) + (budget.dailyBudgetUsd
       ? ' · 每日额度 $' + esc(budget.dailyBudgetUsd) + ' · 每项预留 $' + esc(budget.reservationUsd)
       : ' · 每日额度不限') + '</p>' +

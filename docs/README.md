@@ -14,7 +14,9 @@
 | 调用业务接口，核对团队权限、交接及邀请 | [API 契约](../backend/API.md) |
 | 检查认证、Origin、配额和故障处理 | [安全说明](../backend/SECURITY.md) |
 | 开发或验证控制台 | [前端说明](../frontend/README.md) |
-| 核对当前版本、变更说明和镜像摘要 | [v1.2.2 Release](https://github.com/W205614/Causelume/releases/tag/v1.2.2) · [镜像清单](https://github.com/W205614/Causelume/releases/download/v1.2.2/images.json) |
+| 回放冻结证据并对比模型质量与成本 | [Agent 诊断评测](agent-evaluation.md) |
+| 核对当前版本、变更说明和镜像摘要 | [v1.3.0 Release](https://github.com/W205614/Causelume/releases/tag/v1.3.0) · [镜像清单](https://github.com/W205614/Causelume/releases/download/v1.3.0/images.json) |
+| 查阅 v1.3.0 三模型对照与用量数据 | [v1.3.0 评测结果](release-1.3.0.md) |
 | 查阅 v1.1.1 补丁及其制品 | [v1.1.1 Release](https://github.com/W205614/Causelume/releases/tag/v1.1.1) |
 | 核对 v1.1.0 正式镜像的真实模型、取证窗口和报告回读 | [v1.1.0 补验记录](release-1.1.0.md) |
 | 查阅 v1.0.3 的安全修复和真实模型验收 | [v1.0.3 发布验证](release-1.0.3.md) |
@@ -27,4 +29,4 @@
 
 项目建设和各阶段部署按版本记录在 [实施记录](implementation.md)、[早期验收](verification.md) 和 [增量审查](review-2026-11-06.md)。每份记录列出对应的提交、环境和结果。
 
-按 [快速开始](../README.md#快速开始) 获取 v1.2.2 的 Compose。Linux 部署按 [生产接入手册](production-setup.md) 配置，使用本版镜像清单固定摘要。维护者通过 [手动镜像工作流](https://github.com/W205614/Causelume/actions/workflows/release.yml) 构建并推广候选镜像。
+按 [快速开始](../README.md#快速开始) 获取 v1.3.0 的 Compose。Linux 部署按 [生产接入手册](production-setup.md) 配置，使用本版镜像清单固定摘要。维护者通过 [手动镜像工作流](https://github.com/W205614/Causelume/actions/workflows/release.yml) 构建并推广候选镜像。

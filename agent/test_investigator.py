@@ -103,7 +103,7 @@ class InvestigationTests(unittest.TestCase):
         @holmes.get("/api/info")
         def info():
             self.assertEqual(request.headers["Authorization"], "Bearer test-holmes")
-            return {"auth_enabled": True, "toolsets": [
+            return {"auth_enabled": True, "models": [investigator.DEFAULT_MODEL], "toolsets": [
                 {"name": "causelume_observations", "enabled": True, "status": "enabled", "tool_count": 2}]}
 
         @holmes.post("/api/chat")
@@ -133,20 +133,23 @@ class InvestigationTests(unittest.TestCase):
         analysis = {key: f"test {key}" for key in investigator.FIELDS}
         model_status = 200
         chats = []
+        selected = "openai/gpt-6-luna"
+        models = [selected]
 
         @holmes.get("/api/info")
         def info():
             self.assertEqual(request.args["detail"], "full")
             self.assertEqual(request.headers["Authorization"], "Bearer test-holmes")
-            return {"auth_enabled": True, "toolsets": enabled}
+            return {"auth_enabled": True, "toolsets": enabled, "models": models}
 
         @holmes.post("/api/chat")
         def chat():
             chats.append(request.json)
-            return {"analysis": json.dumps(analysis), "tool_calls": []}, model_status
+            return {"analysis": json.dumps(analysis), "tool_calls": [], "metadata": {"costs": {
+                "prompt_tokens": 100, "completion_tokens": 20, "cached_tokens": 32, "total_cost": 0.01}}}, model_status
 
         with http_service(holmes) as url, patch.dict(os.environ, {
-                "HOLMES_URL": url, "AGENT_MODE": "holmes", "HOLMES_API_KEY": "test-holmes"}):
+                "HOLMES_URL": url, "AGENT_MODE": "holmes", "HOLMES_API_KEY": "test-holmes", "HOLMES_MODEL": selected}):
             self.agent = investigator.create_app().test_client()
             for allow in ({}, {"allowModel": False}):
                 blocked = self.agent.post("/investigate", json={"taskId": "old-job", "service": "checkout", **allow},
@@ -159,6 +162,15 @@ class InvestigationTests(unittest.TestCase):
             self.assertEqual(result.json["possibleCause"], analysis["possibleCause"])
             self.assertEqual(result.json["mode"], "holmes")
             self.assertEqual(chats[-1]["response_format"]["type"], "json_schema")
+            self.assertEqual(chats[-1]["model"], selected)
+            self.assertEqual(result.json["usage"]["model"], "gpt-6-luna")
+            self.assertEqual(result.json["usage"]["cachedInputTokens"], 32)
+            self.assertEqual(result.json["usage"]["estimatedCostUsd"], 0.01)
+            self.assertIsNone(result.json["usage"]["costUsd"])
+            models.clear()
+            self.assertEqual(self.run_task().status_code, 502)
+            self.assertEqual(len(chats), 1)
+            models.append(selected)
             model_status = 503
             self.assertEqual(self.run_task().status_code, 502)
             model_status = 200
@@ -179,7 +191,7 @@ class InvestigationTests(unittest.TestCase):
 
         @holmes.get("/api/info")
         def info():
-            return {"auth_enabled": True, "toolsets": [
+            return {"auth_enabled": True, "models": [investigator.DEFAULT_MODEL], "toolsets": [
                 {"name": "causelume_observations", "enabled": True, "status": "enabled", "tool_count": 2}]}
 
         @holmes.post("/api/chat")

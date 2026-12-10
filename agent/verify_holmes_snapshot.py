@@ -19,12 +19,13 @@ def verify():
     model_requests = []
     reject_provider = False
     frozen_instructions = None
+    selected = "openai/gpt-6.1-sol"
 
     class Model(BaseHTTPRequestHandler):
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             assert body["max_output_tokens"] == 1200
-            assert self.path == "/v1/responses" and body["model"] == "gpt-6.1-sol"
+            assert self.path == "/v1/responses" and body["model"] == selected.removeprefix("openai/")
             system_messages = [item for item in body["input"] if item.get("role") in ("system", "developer")]
             rendered_instructions = json.dumps([body.get("instructions"), *system_messages], ensure_ascii=False)
             for instruction in frozen_instructions.splitlines():
@@ -47,7 +48,7 @@ def verify():
                            "name": name, "arguments": "{}", "status": "completed"}
                           for index, name in enumerate(("frozen_metrics", "frozen_logs"))]
             data = json.dumps({"id": f"resp_{len(model_requests)}", "object": "response", "created_at": 1,
-                               "status": "completed", "model": "gpt-6.1-sol", "output": output,
+                               "status": "completed", "model": body["model"], "output": output,
                                "usage": {"input_tokens": 100, "output_tokens": 12, "total_tokens": 112}}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -64,6 +65,7 @@ def verify():
         config["api_base"] = f"http://127.0.0.1:{model.server_port}/v1"
         Path(folder, "config.yaml").write_text(yaml.safe_dump(config))
         env = {**os.environ, "HOLMES_CONFIGPATH_DIR": folder, "LITELLM_MODE": "PRODUCTION",
+               "MODEL_LIST_FILE_LOCATION": str(Path(__file__).with_name("holmes-models.yaml")),
                "OVERRIDE_MAX_OUTPUT_TOKEN":"1200", "OVERRIDE_MAX_CONTENT_SIZE":"16384",
                "ENABLE_CONVERSATION_HISTORY_COMPACTION":"false", "LITELLM_LOCAL_MODEL_COST_MAP": "True", "PYTHON_DOTENV_DISABLED": "1",
                "LITELLM_ROUTE_ALL_CHAT_OPENAI_TO_RESPONSES": "true", "HOLMES_API_KEY": "contract-only",
@@ -96,13 +98,16 @@ def verify():
             def chat(metrics, logs):
                 headers = {"Authorization": "Bearer contract-only", "Content-Type": "application/json",
                            "X-Causelume-Metrics": metrics, "X-Causelume-Logs": logs}
-                req = Request(base + "/api/chat", data=b'{"ask":"Inspect this snapshot."}', headers=headers)
+                req = Request(base + "/api/chat", data=json.dumps({"ask": "Inspect this snapshot.", "model": selected}).encode(),
+                              headers=headers)
                 with urlopen(req, timeout=55) as response:
                     return json.load(response)
 
             views = ['{"snapshotId":"sample-A","source":"prometheus","samples":[{"signal":"min_up","value":0}]}',
                      '{"snapshotId":"sample-A","source":"loki","samples":[{"event":"connection_refused"}]}']
-            answer = chat(*(base64.urlsafe_b64encode(view.encode()).decode().rstrip("=") for view in views))
+            headers = [base64.urlsafe_b64encode(view.encode()).decode().rstrip("=") for view in views]
+            assert {"openai/gpt-6.1-sol", "openai/gpt-6.2-sol", "openai/gpt-6-luna"} <= set(info["models"])
+            answer = chat(*headers)
             costs = answer["metadata"].get("costs", {})
             assert (costs.get("prompt_tokens"), costs.get("completion_tokens")) == (200, 24)
             print("Holmes aggregated two local model turns: 200 input / 24 output tokens")
@@ -110,6 +115,13 @@ def verify():
             recovered = {call["tool_name"]: call["result"]["data"] for call in calls}
             assert recovered == dict(zip(("frozen_metrics", "frozen_logs"), views)), recovered
             assert all(call["result"]["status"] == "success" for call in calls)
+            for selected in ("openai/gpt-6.2-sol", "openai/gpt-6-luna"):
+                alternate = chat(*headers)
+                costs = alternate["metadata"]["costs"]
+                assert (costs["prompt_tokens"], costs["completion_tokens"]) == (200, 24)
+                assert costs["total_cost"] > 0
+            selected = "openai/gpt-6.1-sol"
+            print("Verified all three registered models reach the loopback provider by exact ID.", flush=True)
             print("Verified configured frozen-evidence scope reaches both model turns.", flush=True)
             marker = Path(folder, "unexpected-execution")
             injected = f"'; touch {marker}; echo '"

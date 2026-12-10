@@ -65,7 +65,12 @@ class Investigations {
                   and exists(select 1 from team_members m where m.account_id=i.account_id)
                 """,id,actor.id()));
         }
-        return internalResult(id);
+        var task=internalResult(id);
+        if("ADMIN".equals(actor.role())) {
+            var billing=store.rows("select state,actual_usd from model_reservations where task_id=?",id);
+            if(!billing.isEmpty()) task.put("modelBilling",billing.getFirst());
+        }
+        return task;
     }
 
     private Map<String,Object> internalResult(long id) {
