@@ -61,4 +61,4 @@ app 基于固定摘要的 Eclipse Temurin 21 JRE / Alpine 3.24，agent 基于固
 
 Maven、pip 和前端 Playwright 仅用于构建/测试，不进入应用运行镜像。PostgreSQL、Prometheus/Loki 等独立服务由 Compose 拉取上游镜像，各自保留原许可。
 
-Holmes 补丁镜像基于 [HolmesGPT 0.49.0](https://github.com/HolmesGPT/holmesgpt/blob/0.49.0/LICENSE)（Apache-2.0）。Causelume 新增冻结证据校验工具并更新镜像内的 Alpine 和 Python 依赖。底层 HolmesGPT 源码、构建脚本、Go 工具及其依赖的源与许可证随对应源码附件提供。
+Holmes 补丁镜像基于 [HolmesGPT 0.49.0](https://github.com/HolmesGPT/holmesgpt/blob/0.49.0/LICENSE)（Apache-2.0）。Causelume 新增冻结证据校验工具并更新镜像内的 Alpine 和 Python 依赖。发布镜像省略冻结证据工具未使用的 Argo CD、Helm 和 kubectl CLI。底层 HolmesGPT 源码、构建脚本及保留依赖的源与许可证随对应源码附件提供。

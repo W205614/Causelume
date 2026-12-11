@@ -63,6 +63,8 @@ jobs:
       - name: Verify candidate Holmes without provider access
         if: inputs.candidate_run_id == ''
         run: |
+          docker run --rm --network none --entrypoint /bin/sh ghcr.io/w205614/causelume-holmes:$GITHUB_SHA \
+            -c 'for cli in argocd helm kubectl; do if command -v "$cli"; then exit 1; fi; done; test -s /usr/share/causelume/licenses/HOLMESGPT-LICENSE'
           docker run --rm --network none --entrypoint python \
             -v "$PWD/agent/verify_holmes_snapshot.py:/contract/verify.py:ro" \
             -v "$PWD/agent/holmes-observations.yaml:/contract/holmes-observations.yaml:ro" \

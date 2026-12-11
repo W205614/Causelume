@@ -21,3 +21,4 @@
 !deployment/holmes/
 !deployment/holmes/requirements.lock
 !deployment/holmes/read_frozen.py
+!deployment/holmes/HOLMESGPT-LICENSE

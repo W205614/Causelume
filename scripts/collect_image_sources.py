@@ -10,7 +10,6 @@ import io
 import json
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tarfile
 from urllib.error import HTTPError, URLError
@@ -21,12 +20,6 @@ from image_identity import archive_identity
 
 HOLMES_REVISION = "9b3654e2c05f10637bf9bb7cee6883762ed59b8d"
 HOLMES_VERSION = "0.49.0"
-GO_RUNTIME = "go1.26.9"
-GO_TOOLS = {
-    "argocd": ("argoproj/argo-cd", "v3.3.15"),
-    "helm": ("helm/helm", "v3.22.0"),
-    "kubectl": ("kubernetes/kubernetes", "v1.37.1"),
-}
 
 
 def docker(image, *command):
@@ -43,75 +36,6 @@ def paragraphs(text):
                 key, value = line.split(":", 1)
                 fields[key] = value.strip()
         yield fields
-
-
-def collect_holmes_sources(image, root, fetch, downloads):
-    upstream_archive = fetch(f"https://codeload.github.com/HolmesGPT/holmesgpt/tar.gz/{HOLMES_REVISION}",
-                             f"holmes/holmesgpt-{HOLMES_REVISION}.tar.gz")
-    with tarfile.open(fileobj=io.BytesIO(upstream_archive)) as upstream:
-        recipe_member = next(name for name in upstream.getnames() if name.endswith("/scripts/build_go_binaries.sh"))
-        recipe = upstream.extractfile(recipe_member).read().decode()
-    for setting, value in (("ARGOCD_VERSION", GO_TOOLS["argocd"][1]), ("HELM_VERSION", GO_TOOLS["helm"][1]),
-                           ("KUBECTL_VERSION", GO_TOOLS["kubectl"][1]), ("MIN_GO_VERSION", GO_RUNTIME.removeprefix("go"))):
-        if not re.search(rf'^\s*{setting}="?{re.escape(value)}"?\s*$', recipe, re.M):
-            raise RuntimeError(f"Unexpected upstream Go build pin: {setting}")
-    fetch(f"https://go.dev/dl/{GO_RUNTIME}.src.tar.gz", f"holmes/go/{GO_RUNTIME}.src.tar.gz")
-    container = subprocess.check_output(["docker", "create", image]).decode().strip()
-    modules = {}
-    binaries = {}
-    try:
-        for name, (repo, version) in GO_TOOLS.items():
-            binary = root / "cache" / name
-            binary.parent.mkdir(parents=True, exist_ok=True)
-            subprocess.run(["docker", "cp", f"{container}:/usr/local/bin/{name}", str(binary)], check=True)
-            report = subprocess.check_output(["go", "version", "-m", str(binary)]).decode()
-            lines = report.splitlines()
-            if not lines[0].endswith(GO_RUNTIME) or not any(row.startswith("\tmod\t") and
-                    row.split("\t")[3].removesuffix("+dirty") == version for row in lines[1:]):
-                raise RuntimeError(f"Unexpected {name} binary identity")
-            fetch(f"https://codeload.github.com/{repo}/tar.gz/refs/tags/{version}",
-                  f"holmes/go/{repo.rsplit('/', 1)[1]}-{version}.tar.gz")
-            with binary.open("rb") as stream:
-                checksum = hashlib.file_digest(stream, "sha256").hexdigest()
-            binaries[name] = {"repository": repo, "version": version, "sha256": checksum, "buildInfo": lines[1:]}
-            entries = [line.strip().split("\t") for line in lines[1:]]
-            for index, entry in enumerate(entries):
-                if entry[0] != "dep":
-                    continue
-                replacement = entries[index + 1] if index + 1 < len(entries) else ()
-                if replacement and replacement[0] == "=>":
-                    entry = replacement
-                if entry[1].startswith("./staging/") and name == "kubectl":
-                    continue  # Kubernetes' tagged source archive includes these local modules.
-                if len(entry) != 4 or not entry[3].startswith("h1:"):
-                    raise RuntimeError(f"Unverified module in {name}: {entry}")
-                key = (entry[1], entry[2])
-                if modules.setdefault(key, entry[3]) != entry[3]:
-                    raise RuntimeError(f"Conflicting Go module checksum: {key}")
-    finally:
-        subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
-
-    versions = sorted(modules)
-    for start in range(0, len(versions), 40):
-        batch = versions[start:start + 40]
-        text = subprocess.check_output(["go", "mod", "download", "-json", *(f"{n}@{v}" for n, v in batch)],
-                                       cwd=root, timeout=300).decode().strip()
-        decoder = json.JSONDecoder()
-        while text:
-            module, offset = decoder.raw_decode(text)
-            text = text[offset:].lstrip()
-            name, version = module["Path"], module["Version"]
-            if module.get("Sum") != modules[name, version]:
-                raise RuntimeError(f"Go checksum differs from the compiled module: {name}@{version}")
-            relative = f"holmes/go/modules/{name}/{version}.zip"
-            destination = root / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(module["Zip"], destination)
-            with destination.open("rb") as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
-            downloads.append({"path": relative, "module": name, "version": version, "bytes": destination.stat().st_size,
-                              "sha256": digest, "upstreamChecksum": module["Sum"], "upstreamChecksumAlgorithm": "Go dirhash"})
-    return {"revision": HOLMES_REVISION, "version": HOLMES_VERSION, "goRuntime": GO_RUNTIME, "goBinaries": binaries}
 
 
 def main():
@@ -250,7 +174,9 @@ def main():
             raise RuntimeError(f"No published Python source archive for {name} {version}")
         fetch(source["url"], "python/" + source["filename"], source["digests"]["sha256"])
 
-    metadata["holmes"] = collect_holmes_sources(args.holmes, root, fetch, downloads)
+    fetch(f"https://codeload.github.com/HolmesGPT/holmesgpt/tar.gz/{HOLMES_REVISION}",
+          f"holmes/holmesgpt-{HOLMES_REVISION}.tar.gz")
+    metadata["holmes"] = {"revision": HOLMES_REVISION, "version": HOLMES_VERSION}
 
     # Extract only the candidate's embedded libraries, without starting its application.
     container = subprocess.check_output(["docker", "create", args.app]).decode().strip()

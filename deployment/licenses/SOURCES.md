@@ -20,7 +20,7 @@ The bundle's `manifest.json` binds the collected sources to the actual app, agen
 upstream checksum. It includes Alpine recipes and patches at each image's installed package
 source commit plus checksum-verified distfiles, the Temurin OpenJDK
 source and build scripts at their recorded commits, CPython source, and the
-Java/Python application dependencies' source archives. For Holmes it also includes the exact upstream HolmesGPT snapshot, the Go CLI rebuild script, Kubernetes, Argo CD, Helm and Go sources, and Go module archives checked against the compiled module checksums. `SHA256SUMS` in the same
+Java/Python application dependencies' source archives. For Holmes it also includes the exact upstream HolmesGPT snapshot and its third-party runtime sources. `SHA256SUMS` in the same
 release checks both source ZIPs. The archive is provided with the binary release
 so access does not depend on the future availability of an upstream URL.
 
@@ -49,6 +49,7 @@ License and copyright locations inside the images:
 - Agent Python dependencies: `/opt/dependencies/<distribution>.dist-info/` license
   files; installed versions are in `python-packages.txt` beside this file.
 - Holmes Python dependencies retain their installed `.dist-info` license metadata. The release manifest records the runtime versions, with exact upstream source archives or the original pure-Python universal wheel when no source archive exists for the recorded permissively licensed package.
+- The Holmes image also includes the upstream Apache-2.0 license at `/usr/share/causelume/licenses/HOLMESGPT-LICENSE`.
 
 Reproduce the bundle after building the final Linux images, using Python 3.13
 and Docker (network access to the official distributions is required). Use the
