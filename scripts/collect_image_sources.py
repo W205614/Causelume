@@ -1,4 +1,4 @@
-"""Collect the exact runtime sources and upstream build recipes for the two release images.
+"""Collect the exact runtime sources and upstream build recipes for the release images.
 
 Run after building the final images. Downloads use official distribution indexes and
 their checksums; any missing source stops packaging instead of producing a partial bundle.
@@ -10,6 +10,7 @@ import io
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tarfile
 from urllib.error import HTTPError, URLError
@@ -17,6 +18,15 @@ from urllib.request import Request, urlopen
 import zipfile
 
 from image_identity import archive_identity
+
+HOLMES_REVISION = "9b3654e2c05f10637bf9bb7cee6883762ed59b8d"
+HOLMES_VERSION = "0.49.0"
+GO_RUNTIME = "go1.26.9"
+GO_TOOLS = {
+    "argocd": ("argoproj/argo-cd", "v3.3.15"),
+    "helm": ("helm/helm", "v3.22.0"),
+    "kubectl": ("kubernetes/kubernetes", "v1.37.1"),
+}
 
 
 def docker(image, *command):
@@ -35,12 +45,83 @@ def paragraphs(text):
         yield fields
 
 
+def collect_holmes_sources(image, root, fetch, downloads):
+    upstream_archive = fetch(f"https://codeload.github.com/HolmesGPT/holmesgpt/tar.gz/{HOLMES_REVISION}",
+                             f"holmes/holmesgpt-{HOLMES_REVISION}.tar.gz")
+    with tarfile.open(fileobj=io.BytesIO(upstream_archive)) as upstream:
+        recipe_member = next(name for name in upstream.getnames() if name.endswith("/scripts/build_go_binaries.sh"))
+        recipe = upstream.extractfile(recipe_member).read().decode()
+    for setting, value in (("ARGOCD_VERSION", GO_TOOLS["argocd"][1]), ("HELM_VERSION", GO_TOOLS["helm"][1]),
+                           ("KUBECTL_VERSION", GO_TOOLS["kubectl"][1]), ("MIN_GO_VERSION", GO_RUNTIME.removeprefix("go"))):
+        if not re.search(rf'^\s*{setting}="?{re.escape(value)}"?\s*$', recipe, re.M):
+            raise RuntimeError(f"Unexpected upstream Go build pin: {setting}")
+    fetch(f"https://go.dev/dl/{GO_RUNTIME}.src.tar.gz", f"holmes/go/{GO_RUNTIME}.src.tar.gz")
+    container = subprocess.check_output(["docker", "create", image]).decode().strip()
+    modules = {}
+    binaries = {}
+    try:
+        for name, (repo, version) in GO_TOOLS.items():
+            binary = root / "cache" / name
+            binary.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["docker", "cp", f"{container}:/usr/local/bin/{name}", str(binary)], check=True)
+            report = subprocess.check_output(["go", "version", "-m", str(binary)]).decode()
+            lines = report.splitlines()
+            if not lines[0].endswith(GO_RUNTIME) or not any(row.startswith("\tmod\t") and
+                    row.split("\t")[3].removesuffix("+dirty") == version for row in lines[1:]):
+                raise RuntimeError(f"Unexpected {name} binary identity")
+            fetch(f"https://codeload.github.com/{repo}/tar.gz/refs/tags/{version}",
+                  f"holmes/go/{repo.rsplit('/', 1)[1]}-{version}.tar.gz")
+            with binary.open("rb") as stream:
+                checksum = hashlib.file_digest(stream, "sha256").hexdigest()
+            binaries[name] = {"repository": repo, "version": version, "sha256": checksum, "buildInfo": lines[1:]}
+            entries = [line.strip().split("\t") for line in lines[1:]]
+            for index, entry in enumerate(entries):
+                if entry[0] != "dep":
+                    continue
+                replacement = entries[index + 1] if index + 1 < len(entries) else ()
+                if replacement and replacement[0] == "=>":
+                    entry = replacement
+                if entry[1].startswith("./staging/") and name == "kubectl":
+                    continue  # Kubernetes' tagged source archive includes these local modules.
+                if len(entry) != 4 or not entry[3].startswith("h1:"):
+                    raise RuntimeError(f"Unverified module in {name}: {entry}")
+                key = (entry[1], entry[2])
+                if modules.setdefault(key, entry[3]) != entry[3]:
+                    raise RuntimeError(f"Conflicting Go module checksum: {key}")
+    finally:
+        subprocess.run(["docker", "rm", container], check=True, stdout=subprocess.DEVNULL)
+
+    versions = sorted(modules)
+    for start in range(0, len(versions), 40):
+        batch = versions[start:start + 40]
+        text = subprocess.check_output(["go", "mod", "download", "-json", *(f"{n}@{v}" for n, v in batch)],
+                                       cwd=root, timeout=300).decode().strip()
+        decoder = json.JSONDecoder()
+        while text:
+            module, offset = decoder.raw_decode(text)
+            text = text[offset:].lstrip()
+            name, version = module["Path"], module["Version"]
+            if module.get("Sum") != modules[name, version]:
+                raise RuntimeError(f"Go checksum differs from the compiled module: {name}@{version}")
+            relative = f"holmes/go/modules/{name}/{version}.zip"
+            destination = root / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(module["Zip"], destination)
+            with destination.open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            downloads.append({"path": relative, "module": name, "version": version, "bytes": destination.stat().st_size,
+                              "sha256": digest, "upstreamChecksum": module["Sum"], "upstreamChecksumAlgorithm": "Go dirhash"})
+    return {"revision": HOLMES_REVISION, "version": HOLMES_VERSION, "goRuntime": GO_RUNTIME, "goBinaries": binaries}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", required=True)
     parser.add_argument("--agent", required=True)
+    parser.add_argument("--holmes", required=True)
     parser.add_argument("--app-archive", type=Path, required=True)
     parser.add_argument("--agent-archive", type=Path, required=True)
+    parser.add_argument("--holmes-archive", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--version", required=True)
     args = parser.parse_args()
@@ -76,16 +157,17 @@ def main():
         print("Collected " + relative, flush=True)
         return data
 
-    image_info = dict(zip(("app", "agent"), json.loads(subprocess.check_output(
-        ["docker", "image", "inspect", args.app, args.agent]))))
+    images = {"app": args.app, "agent": args.agent, "holmes": args.holmes}
+    image_info = dict(zip(images, json.loads(subprocess.check_output(
+        ["docker", "image", "inspect", *images.values()])), strict=True))
     metadata = {"version": args.version, "images": {name: info["Id"] for name, info in image_info.items()},
                 "imageLabels": {name: info["Config"]["Labels"] for name, info in image_info.items()},
-                "imageContent": {"app": archive_identity(args.app_archive, args.app),
-                    "agent": archive_identity(args.agent_archive, args.agent)}}
+                "imageContent": {name: archive_identity(getattr(args, name + "_archive"), image)
+                                 for name, image in images.items()}}
     metadata["alpinePackages"] = {}
     metadata["alpineReleases"] = {}
     recipes = set()
-    for name, image in (("app", args.app), ("agent", args.agent)):
+    for name, image in images.items():
         release = docker(image, "cat", "/etc/alpine-release").decode().strip()
         if not release.startswith("3.24."):
             raise ValueError("The source collector requires the declared Alpine 3.24 runtime: " + name)
@@ -94,15 +176,19 @@ def main():
         metadata["alpinePackages"][name] = [{key: row.get(key) for key in ("P", "V", "L", "o", "c")} for row in apk]
         recipes.update((row["o"], row["c"]) for row in apk if row.get("o"))
     for origin, commit in sorted(recipes):
-        # Every installed package in this pinned Alpine base comes from main.
         # Alpine's official GitHub mirror serves automated downloads without
         # GitLab's runner-blocking HTTP 418 challenge. Keep the installed commit.
         recipe_url = f"https://codeload.github.com/alpinelinux/aports/tar.gz/{commit}"
         snapshot = fetch(recipe_url, f"cache/aports-{commit}.tar.gz", record=False)
-        prefix = f"aports-{commit}/main/{origin}/"
         filtered = io.BytesIO()
         with tarfile.open(fileobj=io.BytesIO(snapshot)) as source, tarfile.open(fileobj=filtered, mode="w:gz") as output:
-            for member in source.getmembers():
+            members = source.getmembers()
+            locations = {member.name.rsplit("/", 1)[0] + "/" for member in members
+                         if member.name.endswith(f"/{origin}/APKBUILD") and len(member.name.split("/")) == 4}
+            if len(locations) != 1:
+                raise RuntimeError(f"Unable to select exact Alpine recipe: {origin} at {commit}")
+            prefix = locations.pop()
+            for member in members:
                 if member.name.startswith(prefix):
                     output.addfile(member, source.extractfile(member) if member.isfile() else None)
         raw = filtered.getvalue()
@@ -129,7 +215,12 @@ def main():
                 if hashlib.sha512(files[filename]).hexdigest() != digest:
                     raise RuntimeError("Alpine recipe file checksum mismatch: " + filename)
             else:
-                fetch(f"https://distfiles.alpinelinux.org/distfiles/v3.24/{filename}", f"alpine/distfiles/{filename}", digest, "sha512")
+                try:
+                    fetch(f"https://distfiles.alpinelinux.org/distfiles/v3.24/{filename}", f"alpine/distfiles/{filename}", digest, "sha512")
+                except HTTPError as error:
+                    if error.code != 404:
+                        raise
+                    fetch(f"https://distfiles.alpinelinux.org/distfiles/edge/{filename}", f"alpine/distfiles/{filename}", digest, "sha512")
 
     release = docker(args.app, "cat", "/opt/java/openjdk/release").decode()
     metadata["javaRelease"] = release
@@ -137,16 +228,29 @@ def main():
     build_commit = re.search(r'^BUILD_SOURCE="git:([^" ]+)', release, re.M).group(1)
     fetch(f"https://codeload.github.com/adoptium/jdk21u/tar.gz/{source_commit}", f"runtimes/temurin-jdk21u-{source_commit}.tar.gz")
     fetch(f"https://codeload.github.com/adoptium/temurin-build/tar.gz/{build_commit}", f"runtimes/temurin-build-{build_commit}.tar.gz")
-    python_version = docker(args.agent, "python", "-c", "import platform; print(platform.python_version())").decode().strip()
-    python_digest = next(value.split("=", 1)[1] for value in image_info["agent"]["Config"]["Env"] if value.startswith("PYTHON_SHA256="))
-    fetch(f"https://www.python.org/ftp/python/{python_version}/Python-{python_version}.tar.xz", f"runtimes/Python-{python_version}.tar.xz", python_digest)
+    for name in ("agent", "holmes"):
+        python_version = docker(images[name], "python", "-c", "import platform; print(platform.python_version())").decode().strip()
+        python_digest = next(value.split("=", 1)[1] for value in image_info[name]["Config"]["Env"] if value.startswith("PYTHON_SHA256="))
+        fetch(f"https://www.python.org/ftp/python/{python_version}/Python-{python_version}.tar.xz", f"runtimes/Python-{python_version}.tar.xz", python_digest)
 
     packages = json.loads(docker(args.agent, "python", "-c", "import importlib.metadata as m,json; print(json.dumps(sorted((d.metadata['Name'],d.version) for d in m.distributions(path=['/opt/dependencies']))))"))
     metadata["pythonPackages"] = packages
-    for name, version in packages:
+    python_inventory = "import importlib.metadata as m,json; print(json.dumps(sorted((d.metadata['Name'],d.version) for d in m.distributions())))"
+    holmes_packages = sorted({tuple(row) for executable in ("python", "/usr/local/bin/python")
+                              for row in json.loads(docker(args.holmes, executable, "-c", python_inventory))})
+    metadata["holmesPythonPackages"] = holmes_packages
+    wheel_only = {("Events", "0.5"), ("sqlalchemy_pytds", "1.0.2")}
+    for name, version in sorted({tuple(row) for row in packages} | set(holmes_packages)):
         info = json.loads(fetch(f"https://pypi.org/pypi/{name}/{version}/json", f"indexes/pypi-{name}-{version}.json"))
-        sdist = next(row for row in info["urls"] if row["packagetype"] == "sdist")
-        fetch(sdist["url"], "python/" + sdist["filename"], sdist["digests"]["sha256"])
+        source = next((row for row in info["urls"] if row["packagetype"] == "sdist"), None)
+        if source is None and (name, version) in wheel_only:
+            # These permissively licensed releases provide their Python source in a universal wheel.
+            source = next(row for row in info["urls"] if row["filename"].endswith("-none-any.whl"))
+        if source is None:
+            raise RuntimeError(f"No published Python source archive for {name} {version}")
+        fetch(source["url"], "python/" + source["filename"], source["digests"]["sha256"])
+
+    metadata["holmes"] = collect_holmes_sources(args.holmes, root, fetch, downloads)
 
     # Extract only the candidate's embedded libraries, without starting its application.
     container = subprocess.check_output(["docker", "create", args.app]).decode().strip()
@@ -184,7 +288,9 @@ def main():
     with zipfile.ZipFile(bundle) as archive:
         if invalid := archive.testzip():
             raise RuntimeError("Source bundle contains a corrupt member: " + invalid)
-    print(json.dumps({"bundle": str(bundle), "bytes": bundle.stat().st_size, "sha256": hashlib.sha256(bundle.read_bytes()).hexdigest(), "images": metadata["images"]}), flush=True)
+    with bundle.open("rb") as source:
+        checksum = hashlib.file_digest(source, "sha256").hexdigest()
+    print(json.dumps({"bundle": str(bundle), "bytes": bundle.stat().st_size, "sha256": checksum, "images": metadata["images"]}), flush=True)
 
 
 if __name__ == "__main__":

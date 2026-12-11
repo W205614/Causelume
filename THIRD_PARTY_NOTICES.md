@@ -39,11 +39,10 @@ Agent 使用 Flask 3.1.3（BSD-3-Clause）及 waitress 3.0.2（ZPL-2.1）。Flas
 
 ## 独立运行的服务和构建工具
 
-Compose 引用的独立上游服务镜像不包含在源码附件中，也不由本项目重新发布。应用 app 与 agent 镜像的分发材料见下一节。
+Compose 引用的独立上游服务镜像不包含在源码附件中，也不由本项目重新发布。App、Agent 与 Holmes 补丁镜像的分发材料见下一节。
 
 | 组件 | 上游许可 |
 |---|---|
-| [HolmesGPT 0.46.0](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/LICENSE) | Apache-2.0；镜像内部依赖另有自己的许可 |
 | [Prometheus](https://github.com/prometheus/prometheus/blob/main/LICENSE)、[Alertmanager](https://github.com/prometheus/alertmanager/blob/main/LICENSE)、[Alloy](https://github.com/grafana/alloy/blob/main/LICENSE) | Apache-2.0 |
 | [Loki](https://github.com/grafana/loki/blob/main/LICENSING.md) | 默认 AGPL-3.0-only，部分文件例外见上游 LICENSING.md |
 | [Caddy](https://github.com/caddyserver/caddy/blob/master/LICENSE)、[Trivy](https://github.com/aquasecurity/trivy/blob/main/LICENSE) | Apache-2.0 |
@@ -58,6 +57,8 @@ Compose 引用的独立上游服务镜像不包含在源码附件中，也不由
 
 app 基于固定摘要的 Eclipse Temurin 21 JRE / Alpine 3.24，agent 基于固定摘要的 CPython 3.13 / Alpine 3.24。镜像随附本项目 LICENSE、本说明及 [对应源码说明](deployment/licenses/SOURCES.md)，位于 `/usr/share/causelume/licenses/`；保留 Temurin legal、Alpine 组件来源与许可记录、CPython LICENSE 和 Python dist-info 许可证。
 
-镜像版本对应的 Release 同时提供 `causelume-v<版本>-third-party-sources.zip`，包括两个镜像各自实际运行版本的 Alpine 精确 commit 构建配方/补丁及校验后的上游源码、Temurin 和 CPython 源码及应用依赖源包。`manifest.json` 记录镜像 ID、实际组件版本、下载来源与文件摘要；Release 的 SHA256SUMS 校验附件。原始许可、版权与构建脚本随对应源包保留。该附件由 `scripts/collect_image_sources.py` 从最终候选镜像采集；精确源版本缺失或摘要不符会阻止镜像发布，不用新版本源码替代旧二进制对应源码。
+镜像版本对应的 Release 同时提供 `causelume-v<版本>-third-party-sources.zip`，包括三张镜像各自实际运行版本的 Alpine 精确 commit 构建配方/补丁及校验后的上游源码、Temurin 和 CPython 源码及应用依赖源包。`manifest.json` 记录镜像 ID、实际组件版本、下载来源与文件摘要；Release 的 SHA256SUMS 校验附件。原始许可、版权与构建脚本随对应源包保留。该附件由 `scripts/collect_image_sources.py` 从最终候选镜像采集；精确源版本缺失或摘要不符会阻止镜像发布，不用新版本源码替代旧二进制对应源码。
 
-Maven、pip 和前端 Playwright 仅用于构建/测试，不进入应用运行镜像。Holmes、PostgreSQL、Prometheus/Loki 等独立服务继续由 Compose 拉取原始上游镜像，其发行与许可不由本项目 MIT 重新授权。
+Maven、pip 和前端 Playwright 仅用于构建/测试，不进入应用运行镜像。PostgreSQL、Prometheus/Loki 等独立服务由 Compose 拉取上游镜像，各自保留原许可。
+
+Holmes 补丁镜像基于 [HolmesGPT 0.49.0](https://github.com/HolmesGPT/holmesgpt/blob/0.49.0/LICENSE)（Apache-2.0）。Causelume 新增冻结证据校验工具并更新镜像内的 Alpine 和 Python 依赖。底层 HolmesGPT 源码、构建脚本、Go 工具及其依赖的源与许可证随对应源码附件提供。

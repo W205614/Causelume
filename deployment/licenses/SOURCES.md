@@ -11,23 +11,22 @@ The release matching the image's `org.opencontainers.image.version` label provid
 
 https://github.com/W205614/Causelume/releases
 
-For the v1.3.0 release, download the
-[v1.3.0 corresponding source ZIP](https://github.com/W205614/Causelume/releases/download/v1.3.0/causelume-v1.3.0-third-party-sources.zip)
+For the v1.3.1 release, download the
+[v1.3.1 corresponding source ZIP](https://github.com/W205614/Causelume/releases/download/v1.3.1/causelume-v1.3.1-third-party-sources.zip)
 and verify it against
-[v1.3.0 SHA256SUMS](https://github.com/W205614/Causelume/releases/download/v1.3.0/SHA256SUMS).
+[v1.3.1 SHA256SUMS](https://github.com/W205614/Causelume/releases/download/v1.3.1/SHA256SUMS).
 
-The bundle's `manifest.json` binds the collected sources to the actual app and
-agent image IDs and records each download URL, size, SHA-256, and available
+The bundle's `manifest.json` binds the collected sources to the actual app, agent and Holmes image IDs and records each download URL, size, SHA-256, and available
 upstream checksum. It includes Alpine recipes and patches at each image's installed package
 source commit plus checksum-verified distfiles, the Temurin OpenJDK
 source and build scripts at their recorded commits, CPython source, and the
-Java/Python application dependencies' source archives. `SHA256SUMS` in the same
+Java/Python application dependencies' source archives. For Holmes it also includes the exact upstream HolmesGPT snapshot, the Go CLI rebuild script, Kubernetes, Argo CD, Helm and Go sources, and Go module archives checked against the compiled module checksums. `SHA256SUMS` in the same
 release checks both source ZIPs. The archive is provided with the binary release
 so access does not depend on the future availability of an upstream URL.
 
 Alpine recipes come from the distribution's official GitHub mirror at
 https://github.com/alpinelinux/aports using each installed package's exact source
-commit. Only `main/<package>/` is retained from each Git snapshot, preserving its
+commit. Only the matching package recipe directory is retained from each Git snapshot, preserving its
 archive metadata and file modes. The manifest records the original snapshot URL,
 commit and SHA-256 separately from the filtered recipe archive's SHA-256; the
 unrelated package directories and download cache are not bundled.
@@ -47,8 +46,9 @@ License and copyright locations inside the images:
   recorded in `alpine-packages.txt`. The source bundle contains the original
   licenses with each package's full source and distribution build recipe.
 - CPython: `/usr/local/lib/python3.13/LICENSE.txt`.
-- Python dependencies: `/opt/dependencies/<distribution>.dist-info/` license
+- Agent Python dependencies: `/opt/dependencies/<distribution>.dist-info/` license
   files; installed versions are in `python-packages.txt` beside this file.
+- Holmes Python dependencies retain their installed `.dist-info` license metadata. The release manifest records the runtime versions, with exact upstream source archives or the original pure-Python universal wheel when no source archive exists for the recorded permissively licensed package.
 
 Reproduce the bundle after building the final Linux images, using Python 3.13
 and Docker (network access to the official distributions is required). Use the
@@ -58,11 +58,12 @@ the archive RepoTags select the intended image:
 ```sh
 docker save <APP_IMAGE> -o app.tar
 docker save <AGENT_IMAGE> -o agent.tar
+docker save <HOLMES_IMAGE> -o holmes.tar
 python scripts/collect_image_sources.py --app <APP_IMAGE> --agent <AGENT_IMAGE> \
-  --app-archive app.tar --agent-archive agent.tar --version <VERSION> --output <LOCAL_OUTPUT_DIRECTORY>
+  --holmes <HOLMES_IMAGE> --app-archive app.tar --agent-archive agent.tar --holmes-archive holmes.tar --version <VERSION> --output <LOCAL_OUTPUT_DIRECTORY>
 ```
 
-Source collection must complete before publishing either image. A missing exact
+Source collection must complete before publishing the images. The collector uses Go to inspect and verify the three bundled Go executables and their module sources. A missing exact
 version or checksum mismatch is a release failure; do not publish a partial bundle.
 This source collection does not make the Causelume application subject to the
 licenses of independently distributed operating-system tools or runtimes.

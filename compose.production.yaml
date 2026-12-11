@@ -144,7 +144,7 @@ services:
   holmes:
     <<: *runtime
     profiles: [holmes]
-    image: robustadev/holmes:0.46.0@sha256:bec9d14eea6a8890ba498c91ab47adcce3af9b6d0c6ee26d642d4e3e0df6218e
+    image: ${HOLMES_IMAGE:-ghcr.io/w205614/causelume-holmes:v1.3.1}
     entrypoint: ["sh", "-ec"]
     command: ["export HOLMES_API_KEY=$$(cat /run/secrets/HOLMES_API_KEY); export OPENAI_API_KEY=$$(cat /run/secrets/OPENAI_API_KEY); exec python -u server.py"]
     environment:

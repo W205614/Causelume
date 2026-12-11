@@ -23,11 +23,13 @@ toolsets:
         description: Read sampled request and HTTP 5xx counts from this investigation.
         user_description: Read frozen service metrics
         command: >-
-          python -c "import base64,sys; s=sys.argv[1]; sys.stdout.buffer.write(base64.b64decode(s+'='*(-len(s)%4), altchars=b'-_', validate=True))"
+          python /opt/causelume/read_frozen.py metrics
           '{{ (request_context.headers["X-Causelume-Metrics"]) | urlencode }}'
+          '{{ (request_context.headers["X-Causelume-Logs"]) | urlencode }}'
       - name: frozen_logs
         description: Read the frozen redacted log sample and its completeness.
         user_description: Read frozen service logs
         command: >-
-          python -c "import base64,sys; s=sys.argv[1]; sys.stdout.buffer.write(base64.b64decode(s+'='*(-len(s)%4), altchars=b'-_', validate=True))"
+          python /opt/causelume/read_frozen.py logs
+          '{{ (request_context.headers["X-Causelume-Metrics"]) | urlencode }}'
           '{{ (request_context.headers["X-Causelume-Logs"]) | urlencode }}'

@@ -6,8 +6,12 @@ on:
         description: "Validated candidate run to publish; leave empty to build without pushing"
         required: false
         type: string
+      stage_release:
+        description: "Upload verified release assets to a GitHub draft after promotion"
+        default: false
+        type: boolean
 permissions:
-  contents: read
+  contents: write
   actions: read
   packages: write
 concurrency:
@@ -39,6 +43,7 @@ jobs:
         run: |
           version=$(python -c 'import json; print(json.load(open("frontend/package.json"))["version"])')
           docker build --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version -t ghcr.io/w205614/causelume-app:${GITHUB_SHA} .
+          docker build -f deployment/holmes/Dockerfile --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version -t ghcr.io/w205614/causelume-holmes:$GITHUB_SHA .
           docker build -f agent/Dockerfile --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version -t ghcr.io/w205614/causelume-agent:${GITHUB_SHA} .
       - name: Exercise the exact images before publishing
         if: inputs.candidate_run_id == ''
@@ -55,13 +60,22 @@ jobs:
           docker compose -p causelume-release -f compose.yaml -f /tmp/release-images.json up -d --no-build --wait --wait-timeout 180 app agent checkout
           python scripts/e2e.py --env-file .env
           python scripts/verify_candidate.py --browser --app-image ghcr.io/w205614/causelume-app:${GITHUB_SHA} --agent-image ghcr.io/w205614/causelume-agent:${GITHUB_SHA}
-      - name: Scan application images
+      - name: Verify candidate Holmes without provider access
+        if: inputs.candidate_run_id == ''
+        run: |
+          docker run --rm --network none --entrypoint python \
+            -v "$PWD/agent/verify_holmes_snapshot.py:/contract/verify.py:ro" \
+            -v "$PWD/agent/holmes-observations.yaml:/contract/holmes-observations.yaml:ro" \
+            -v "$PWD/agent/holmes-models.yaml:/contract/holmes-models.yaml:ro" \
+            ghcr.io/w205614/causelume-holmes:$GITHUB_SHA /contract/verify.py
+      - name: Scan release images
         if: inputs.candidate_run_id == ''
         run: |
           docker save ghcr.io/w205614/causelume-app:${GITHUB_SHA} -o /tmp/app.tar
           docker save ghcr.io/w205614/causelume-agent:${GITHUB_SHA} -o /tmp/agent.tar
+          docker save ghcr.io/w205614/causelume-holmes:$GITHUB_SHA -o /tmp/holmes.tar
           failed=0
-          for image in app agent; do
+          for image in app agent holmes; do
             docker run --rm -v /tmp/trivy-cache:/root/.cache/trivy -v /tmp:/scan aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb image --input /scan/${image}.tar --format json --output /scan/${image}-scan.json --exit-code 1 --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL || failed=1
           done
           exit "$failed"
@@ -69,13 +83,13 @@ jobs:
         if: inputs.candidate_run_id == ''
         run: |
           version=$(python -c 'import json; print(json.load(open("frontend/package.json"))["version"])')
-          python scripts/collect_image_sources.py --app ghcr.io/w205614/causelume-app:${GITHUB_SHA} --agent ghcr.io/w205614/causelume-agent:${GITHUB_SHA} --app-archive /tmp/app.tar --agent-archive /tmp/agent.tar --version "$version" --output /tmp/sources
+          python scripts/collect_image_sources.py --app ghcr.io/w205614/causelume-app:${GITHUB_SHA} --agent ghcr.io/w205614/causelume-agent:${GITHUB_SHA} --holmes ghcr.io/w205614/causelume-holmes:${GITHUB_SHA} --holmes-archive /tmp/holmes.tar --app-archive /tmp/app.tar --agent-archive /tmp/agent.tar --version "$version" --output /tmp/sources
           cp /tmp/sources/manifest.json /tmp/source-manifest.json
           printf '%s\n' "$GITHUB_SHA" > /tmp/commit.txt
           cd /tmp
-          sha256sum app.tar agent.tar app-scan.json agent-scan.json source-manifest.json commit.txt causelume-v*-third-party-sources.zip > candidate-SHA256SUMS
+          sha256sum app.tar agent.tar holmes.tar app-scan.json agent-scan.json holmes-scan.json source-manifest.json commit.txt causelume-v*-third-party-sources.zip > candidate-SHA256SUMS
       - uses: actions/upload-artifact@v7.0.2
-        if: inputs.candidate_run_id == ''
+        if: always() && inputs.candidate_run_id == ''
         with:
           name: candidate-metadata
           path: |
@@ -84,6 +98,7 @@ jobs:
             /tmp/candidate-SHA256SUMS
             /tmp/app-scan.json
             /tmp/agent-scan.json
+            /tmp/holmes-scan.json
       - uses: actions/upload-artifact@v7.0.2
         if: inputs.candidate_run_id == ''
         with:
@@ -92,11 +107,13 @@ jobs:
           path: |
             /tmp/app.tar
             /tmp/agent.tar
+            /tmp/holmes.tar
             /tmp/source-manifest.json
             /tmp/commit.txt
             /tmp/candidate-SHA256SUMS
             /tmp/app-scan.json
             /tmp/agent-scan.json
+            /tmp/holmes-scan.json
             /tmp/causelume-v*-third-party-sources.zip
       - name: Validate the candidate run
         if: inputs.candidate_run_id != ''
@@ -130,7 +147,8 @@ jobs:
           test "$(cat commit.txt)" = "$GITHUB_SHA"
           docker load -i app.tar
           docker load -i agent.tar
-          for image in app agent; do
+          docker load -i holmes.tar
+          for image in app agent holmes; do
             test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/w205614/causelume-${image}:${GITHUB_SHA})" = "$GITHUB_SHA"
           done
           python - <<'PY'
@@ -151,7 +169,7 @@ jobs:
         run: |
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           version=$(python -c 'import json; print(json.load(open("frontend/package.json"))["version"])')
-          for image in app agent; do
+          for image in app agent holmes; do
             source=ghcr.io/w205614/causelume-${image}:${GITHUB_SHA}
             for alias in commit version; do
               tag=$GITHUB_SHA
@@ -177,7 +195,7 @@ jobs:
           from pathlib import Path
           version = json.load(open('frontend/package.json'))['version']
           result = {'commit': os.environ['GITHUB_SHA'], 'version': version, 'images': {}}
-          for name in ('app', 'agent'):
+          for name in ('app', 'agent', 'holmes'):
               repository = 'ghcr.io/w205614/causelume-' + name
               result['images'][name] = {}
               for alias, tag in (('commit', os.environ['GITHUB_SHA']), ('version', 'v' + version)):
@@ -221,6 +239,34 @@ jobs:
                           "--app-image", images["app"]["version"]["registryReference"],
                           "--agent-image", images["agent"]["version"]["registryReference"]], check=True)
           PY
+      - name: Verify the published Holmes image and profile
+        if: inputs.candidate_run_id != ''
+        run: |
+          image=$(cat holmes-version-image.txt)
+          default=$(docker compose --profile holmes -f compose.yaml config --format json | python -c 'import json,sys; print(json.load(sys.stdin)["services"]["holmes"]["image"])')
+          test "$default" = "ghcr.io/w205614/causelume-holmes:v$(cat version.txt)"
+          docker run --rm --network none --entrypoint python \
+            -v "$PWD/agent/verify_holmes_snapshot.py:/contract/verify.py:ro" \
+            -v "$PWD/agent/holmes-observations.yaml:/contract/holmes-observations.yaml:ro" \
+            -v "$PWD/agent/holmes-models.yaml:/contract/holmes-models.yaml:ro" \
+            "$image" /contract/verify.py
+      - name: Stage verified assets in the draft Release
+        if: inputs.candidate_run_id != '' && inputs.stage_release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(cat version.txt)
+          tag=v$version
+          mkdir -p release-assets
+          git archive --format=zip --prefix="Causelume-$version/" "$GITHUB_SHA" > "release-assets/causelume-$tag-source.zip"
+          cp "candidate/causelume-$tag-third-party-sources.zip" candidate/source-manifest.json images.json release-assets/
+          (cd release-assets && sha256sum -- *.zip *.json > SHA256SUMS)
+          if gh release view "$tag" --json isDraft --jq .isDraft > /tmp/release-state; then
+            test "$(cat /tmp/release-state)" = true
+          else
+            gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Causelume $tag" --notes-file "docs/release-$version.md"
+          fi
+          gh release upload "$tag" release-assets/*
       - name: Stop the disposable acceptance stack
         if: always()
         run: |
@@ -237,16 +283,22 @@ jobs:
           path: |
             app-image.txt
             agent-image.txt
+            holmes-image.txt
             app-content.json
             agent-content.json
+            holmes-content.json
             app-commit-image.txt
             agent-commit-image.txt
+            holmes-commit-image.txt
             app-version-image.txt
             agent-version-image.txt
+            holmes-version-image.txt
             app-commit-content.json
             agent-commit-content.json
+            holmes-commit-content.json
             app-version-content.json
             agent-version-content.json
+            holmes-version-content.json
             images.json
             version.txt
             commit.txt

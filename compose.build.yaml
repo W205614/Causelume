@@ -13,3 +13,8 @@ services:
     build:
       context: .
       dockerfile: agent/Dockerfile
+  holmes:
+    image: causelume-holmes
+    build:
+      context: .
+      dockerfile: deployment/holmes/Dockerfile

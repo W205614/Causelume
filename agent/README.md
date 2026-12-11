@@ -27,19 +27,19 @@ Java 绑定服务的数据源、`service` 和 `environment` 标签，并创建�
 
 ## 模型与费用
 
-`AGENT_MODE=offline` 使用本地规则。启用 `holmes` 还要求每次请求由 Java 明确传入 `allowModel:true`。缺少授权立即返回 422，在读取任何日志或联系模型前终止。调用目标固定为独立 HolmesGPT 0.46.0。其唯一启用的工具集 `causelume_observations` 只提供只读的 `frozen_metrics` 与 `frozen_logs`。
+`AGENT_MODE=offline` 使用本地规则。启用 `holmes` 还要求每次请求由 Java 明确传入 `allowModel:true`。缺少授权立即返回 422，在读取任何日志或联系模型前终止。调用目标固定为基于 HolmesGPT 0.49.0 的独立 Causelume 补丁镜像。其唯一启用的工具集 `causelume_observations` 只提供只读的 `frozen_metrics` 与 `frozen_logs`。
 
 `holmes-observations.yaml` 的 `llm_instructions` 将调查范围限定为本次采集的冻结证据。Holmes 内置工具按设计停用。来源失败、无样本或日志截断时，报告应说明证据覆盖范围，并将人工核查建议限定在原证据源的连通性、查询范围和原始记录。断网协议测试检查这些约束实际进入模型请求。
 
 使用与部署版本匹配的 `agent/holmes-observations.yaml` 和 `agent/holmes-models.yaml`。两份文件由 Compose 只读挂载到 Holmes，更新文件后重启 Holmes 加载。应用侧 `promptVersion` 标识冻结请求格式，追溯调查时同时核对实际加载的 YAML 版本。 [v1.3.0 提示词评测与变更](../docs/release-1.3.0.md#真实模型对照)
 
-应用先核验已认证的 `GET /api/info?detail=full`，再调用 `POST /api/chat`。两份结构化视图随该次 HTTP 请求以 Base64URL 传输，每份 UTF-8 原文最多 1800 字节，任务摘要最多 6144 字节。工具只解码请求内的冻结视图，没有访问源端的令牌或动态 URL。工具头在 shell 渲染前通过 URL 编码，解码时严格检查 Base64 字符。每次成功调用保存来源、调用 ID 与完整输出，且逐字核对实际返回值与本次快照。来源或内容不匹配会使调查失败。[上游头部传递](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/docs/data-sources/header-propagation.md) · [工具返回契约](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/holmes/core/models.py)
+应用先核验已认证的 `GET /api/info?detail=full`，再调用 `POST /api/chat`。两份结构化视图随该次 HTTP 请求以 Base64URL 传输，每份 UTF-8 原文最多 1800 字节，任务摘要最多 6144 字节。工具只解码请求内的冻结视图，没有访问源端的令牌或动态 URL。工具头在 shell 渲染前通过 URL 编码。两项工具分别验证并解码同一对 Base64URL 证据头，任一头无效时均拒绝输出。每次成功调用保存来源、调用 ID 与完整输出，且逐字核对实际返回值与本次快照。来源或内容不匹配会使调查失败。[上游头部传递](https://github.com/HolmesGPT/holmesgpt/blob/0.49.0/docs/data-sources/header-propagation.md) · [工具返回契约](https://github.com/HolmesGPT/holmesgpt/blob/0.49.0/holmes/core/models.py)
 
-`HOLMES_MODEL` 默认使用 `openai/gpt-6.1-sol`，取值必须与 `holmes-models.yaml` 的模型键精确匹配。Agent 在发出 `/api/chat` 前核对该模型已登记，并显式指定模型。`LITELLM_ROUTE_ALL_CHAT_OPENAI_TO_RESPONSES=true` 使用官方 Responses API。生产部署使用 `max_steps: 4`、`OVERRIDE_MAX_CONTENT_SIZE=16384`、`OVERRIDE_MAX_OUTPUT_TOKEN=1200` 和 `ENABLE_CONVERSATION_HISTORY_COMPACTION=false`。上下文预算包含上游框架提示和工具响应。源响应每项上限 128 KiB、Holmes 响应上限 512 KiB。最多保存 2 项初始证据、8 项实际调用结果和 3 段各不超过 2000 个码点的建议。[OpenAI 模型文档](https://developers.openai.com/api/docs/models/gpt-6.1-sol) · [Holmes 用量和上下文实现](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/holmes/core/llm.py)
+`HOLMES_MODEL` 默认使用 `openai/gpt-6.1-sol`，取值必须与 `holmes-models.yaml` 的模型键精确匹配。Agent 在发出 `/api/chat` 前核对该模型已登记，并显式指定模型。`LITELLM_ROUTE_ALL_CHAT_OPENAI_TO_RESPONSES=true` 使用官方 Responses API。生产部署使用 `max_steps: 4`、`OVERRIDE_MAX_CONTENT_SIZE=16384`、`OVERRIDE_MAX_OUTPUT_TOKEN=1200` 和 `ENABLE_CONVERSATION_HISTORY_COMPACTION=false`。上下文预算包含上游框架提示和工具响应。源响应每项上限 128 KiB、Holmes 响应上限 512 KiB。最多保存 2 项初始证据、8 项实际调用结果和 3 段各不超过 2000 个码点的建议。[OpenAI 模型文档](https://developers.openai.com/api/docs/models/gpt-6.1-sol) · [Holmes 用量和上下文实现](https://github.com/HolmesGPT/holmesgpt/blob/0.49.0/holmes/core/llm.py)
 
 本地和生产编排设置 `LLM_REQUEST_TIMEOUT=60` 和 `LLM_RATE_LIMIT_MAX_WAIT_SECONDS=0`。单次模型请求限时 60 秒，Holmes 隐式重试关闭。Agent 等待工具检查和调查响应的超时分别为 10 秒和 80 秒。调查超时后保留费用记录，由管理员核查实际执行和费用。断网回归连接返回 503 的模型协议替身，确认只发送一次请求并报告失败。本机需要通过代理访问供应商时，配置容器可达的 `HOLMES_HTTPS_PROXY`。
 
-`usage` 记录模型名、提示版本、上游汇总的输入/输出令牌和可取得的缓存及推理令牌。常规调查为 `frozen-observations-v4`，含团队范围的快照为 `frozen-observations-v5`，要求结论明确团队与服务名称。缺失的总量记为 `null`。`estimatedCostUsd` 保存 Holmes 估算。真实模型执行后，管理员根据供应商账单在预算页核对，核对状态和金额单独保存在账本中。确认未调用模型时记为 `costUsd=0`。启用每日预算后，单任务预留额用于平台准入。供应商账户限额由供应商管理。[上游锁定版本](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/poetry.lock) · [上游许可证](https://github.com/HolmesGPT/holmesgpt/blob/0.46.0/LICENSE)
+`usage` 记录模型名、提示版本、上游汇总的输入/输出令牌和可取得的缓存及推理令牌。常规调查为 `frozen-observations-v4`，含团队范围的快照为 `frozen-observations-v5`，要求结论明确团队与服务名称。缺失的总量记为 `null`。`estimatedCostUsd` 保存 Holmes 估算。真实模型执行后，管理员根据供应商账单在预算页核对，核对状态和金额单独保存在账本中。确认未调用模型时记为 `costUsd=0`。启用每日预算后，单任务预留额用于平台准入。供应商账户限额由供应商管理。[上游锁定版本](https://github.com/HolmesGPT/holmesgpt/blob/0.49.0/poetry.lock) · [上游许可证](https://github.com/HolmesGPT/holmesgpt/blob/0.49.0/LICENSE)
 
 ## Checkout 演示兼容
 
@@ -63,8 +63,8 @@ docker run --rm --network none --pull never `
   --mount "type=bind,src=$fixture,dst=/contract/verify_holmes_snapshot.py,readonly" `
   --mount "type=bind,src=$config,dst=/contract/holmes-observations.yaml,readonly" `
   --mount "type=bind,src=$models,dst=/contract/holmes-models.yaml,readonly" `
-  --entrypoint python robustadev/holmes@sha256:bec9d14eea6a8890ba498c91ab47adcce3af9b6d0c6ee26d642d4e3e0df6218e `
+  --entrypoint python ghcr.io/w205614/causelume-holmes:v1.3.1 `
   /contract/verify_holmes_snapshot.py
 ```
 
-如需独立验证 LiteLLM 路由，在额外虚拟环境中安装 `litellm==1.103.5 PyYAML`。部分 wheel 缺少 cl100k_base 公共词表，先设置 `CUSTOM_TIKTOKEN_CACHE_DIR`、`TIKTOKEN_CACHE_DIR` 为同一临时目录，再运行 `python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"` 准备词表。执行 `python agent/verify_responses.py` 时只允许回环流量。
+如需独立验证 LiteLLM 路由，在额外虚拟环境中安装 `litellm==1.103.10 PyYAML`。部分 wheel 缺少 cl100k_base 公共词表，先设置 `CUSTOM_TIKTOKEN_CACHE_DIR`、`TIKTOKEN_CACHE_DIR` 为同一临时目录，再运行 `python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')"` 准备词表。执行 `python agent/verify_responses.py` 时只允许回环流量。

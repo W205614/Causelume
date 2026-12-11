@@ -132,6 +132,11 @@ def verify():
                 "frozen_metrics": "error", "frozen_logs": "error"}
             assert not marker.exists()
             print("Verified actual Holmes tool outputs, Responses loopback, and rejected injected header.", flush=True)
+            for invalid in ((headers[0], ""), ("A", headers[1])):
+                failed_calls = chat(*invalid)["tool_calls"]
+                assert {call["tool_name"]: call["result"]["status"] for call in failed_calls} == {
+                    "frozen_metrics": "error", "frozen_logs": "error"}
+            print("Verified paired rejection for an empty log header and malformed metrics encoding.", flush=True)
             before = len(model_requests)
             reject_provider = True
             try:
