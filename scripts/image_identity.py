@@ -30,7 +30,7 @@ def main():
     parser.add_argument("archive", type=Path)
     parser.add_argument("image", help="exact RepoTag stored by docker save")
     parser.add_argument("--expected-manifest", type=Path)
-    parser.add_argument("--component", choices=("app", "agent"))
+    parser.add_argument("--component", choices=("app", "agent", "holmes"))
     args = parser.parse_args()
     if bool(args.expected_manifest) != bool(args.component):
         parser.error("--expected-manifest and --component must be supplied together")
