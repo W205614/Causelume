@@ -9,6 +9,7 @@ import java.util.Set;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import tools.jackson.databind.ObjectMapper;
 
 @RestController
 @RequestMapping("/api")
@@ -21,12 +22,13 @@ class Browse {
     private static final String TICKET_FROM = "tickets k join services s on s.id=k.service_id left join accounts u on u.id=k.assignee_id";
     private static final String TICKET_FIELDS = "k.id,k.service_id,k.alert_id,k.title,k.status,k.priority,k.verification,k.assignee_id,k.version,k.created_at,s.name as service_name,s.team_id,u.username as assignee_name";
     private static final String ALERT_FROM = "alerts a join services s on s.id=a.service_id left join tickets k on k.alert_id=a.id";
-    private static final String ALERT_FIELDS = "a.*,s.name as service_name,k.id as ticket_id";
+    private static final String ALERT_FIELDS = "a.*,s.name as service_name,s.team_id,k.id as ticket_id";
     private static final String TASK_FROM = "tasks t join tickets k on k.id=t.ticket_id join services s on s.id=k.service_id";
-    private static final String TASK_FIELDS = "t.id,t.ticket_id,t.status,t.mode,t.created_at,t.started_at,t.finished_at,t.error_code,coalesce(t.summary,left(t.error,240)) as summary,k.title as ticket_title,s.name as service_name";
+    private static final String TASK_FIELDS = "t.id,t.ticket_id,t.status,t.mode,t.created_at,t.started_at,t.finished_at,t.error_code,coalesce(t.summary,left(t.error,240)) as summary,k.title as ticket_title,s.name as service_name,s.team_id";
     private final Store store;
+    private final ObjectMapper json;
 
-    Browse(Store store) { this.store = store; }
+    Browse(Store store, ObjectMapper json) { this.store = store; this.json = json; }
 
     record Page(List<Map<String,Object>> items, long total, int page, int size) {}
 
@@ -105,6 +107,7 @@ class Browse {
     private Filters workItems(String scope,Actor actor) {
         var filters=new Filters();
         switch(scope) {
+            case "open" -> filters.clauses.add("k.status<>'CLOSED'");
             case "mine" -> {
                 filters.id("k.assignee_id",actor.id());
                 filters.clauses.add("k.status in ('ASSIGNED','PROCESSING','VERIFIED')");
@@ -132,21 +135,27 @@ class Browse {
     @GetMapping("/alerts/page")
     public Page alerts(@RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size,
                        @RequestParam(required=false) String severity, @RequestParam(required=false) Long serviceId,
-                       @RequestParam(required=false) Long teamId,HttpServletRequest req) {
+                       @RequestParam(required=false) Long teamId,@RequestParam(required=false) String lifecycle,HttpServletRequest req) {
         var filters = new Filters().scoped(Access.actor(req),teamId);
         filters.id("a.service_id", serviceId);
         filters.code("a.severity", severity, SEVERITIES);
+        filters.code("a.lifecycle_status", lifecycle, Set.of("FIRING","RESOLVED"));
         return query(ALERT_FIELDS, ALERT_FROM, "a.id desc", filters, page, size);
     }
 
     @GetMapping("/tasks/page")
     public Page tasks(@RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size,
                       @RequestParam(required=false) String status, @RequestParam(required=false) Long ticketId,
-                      @RequestParam(required=false) Long serviceId,@RequestParam(required=false) Long teamId,HttpServletRequest req) {
+                      @RequestParam(required=false) Long serviceId,@RequestParam(required=false) Long teamId,
+                      @RequestParam(required=false) String scope,HttpServletRequest req) {
         var filters = new Filters().scoped(Access.actor(req),teamId);
         filters.id("t.ticket_id", ticketId);
         filters.id("k.service_id", serviceId);
         filters.code("t.status", status, TASK_STATES);
+        if (scope != null) {
+            Problem.choice(scope,Set.of("active"),"scope");
+            filters.clauses.add("t.status in ('PENDING','RUNNING')");
+        }
         return query(TASK_FIELDS, TASK_FROM, "t.id desc", filters, page, size);
     }
 
@@ -159,6 +168,18 @@ class Browse {
         return result;
     }
 
+    private Map<String,Object> latestTask(TeamAccess.Scope scope) {
+        var rows = store.rows("select " + TASK_FIELDS + ",t.analysis from " + TASK_FROM +
+            " where " + scope.sql() + " and t.status='SUCCEEDED' order by t.finished_at desc nulls last,t.id desc limit 1",scope.with());
+        if (rows.isEmpty()) return null;
+        var task = rows.getFirst();
+        // Older investigations may not have recorded either metadata field.
+        var analysis = task.remove("analysis") instanceof String stored ? json.readTree(stored) : json.createObjectNode();
+        task.put("completeness",analysis.path("completeness").asString(null));
+        task.put("modelExecution",analysis.path("modelExecution").asString(null));
+        return task;
+    }
+
     @GetMapping("/overview")
     public Map<String,Object> overview(@RequestParam(required=false) Long teamId,HttpServletRequest req) {
         var actor=Access.actor(req);
@@ -166,15 +187,22 @@ class Browse {
         String where=" where "+scope.sql();
         var alerts = counts(ALERT_FROM, "a.severity", SEVERITIES,scope);
         var tasks = counts(TASK_FROM, "t.status", TASK_STATES,scope);
-        return Map.of("openTickets", store.db.queryForObject("select count(*) from "+TICKET_FROM+where+" and k.status<>'CLOSED'", Long.class,scope.with()),
-            "criticalAlerts", alerts.get("CRITICAL"), "activeTasks", tasks.get("PENDING") + tasks.get("RUNNING"),
-            "services", store.db.queryForObject("select count(*) from services s"+where, Long.class,scope.with()),
-            "alertCounts", alerts, "taskCounts", tasks,
-            "recentTickets", store.rows("select " + TICKET_FIELDS + " from " + TICKET_FROM + where+" order by k.id desc limit 5",scope.with()),
-            "recentAlerts", store.rows("select " + ALERT_FIELDS + " from " + ALERT_FROM + where+" order by a.id desc limit 5",scope.with()),
-            "workItems", Map.of(
-                "mine",query(TICKET_FIELDS,TICKET_FROM,WORK_ORDER,workItems("mine",actor).scoped(actor,teamId),1,5),
-                "unassigned",query(TICKET_FIELDS,TICKET_FROM,WORK_ORDER,workItems("unassigned",actor).scoped(actor,teamId),1,5),
-                "recovery",query(TICKET_FIELDS,TICKET_FROM,WORK_ORDER,workItems("recovery",actor).scoped(actor,teamId),1,5)));
+        var result = new LinkedHashMap<String,Object>();
+        result.put("openTickets", store.db.queryForObject("select count(*) from "+TICKET_FROM+where+" and k.status<>'CLOSED'", Long.class,scope.with()));
+        result.put("criticalAlerts", alerts.get("CRITICAL"));
+        result.put("activeCriticalAlerts", store.db.queryForObject("select count(*) from "+ALERT_FROM+where+
+            " and a.severity='CRITICAL' and a.lifecycle_status='FIRING'", Long.class,scope.with()));
+        result.put("activeTasks", tasks.get("PENDING") + tasks.get("RUNNING"));
+        result.put("services", store.db.queryForObject("select count(*) from services s"+where, Long.class,scope.with()));
+        result.put("alertCounts", alerts);
+        result.put("taskCounts", tasks);
+        result.put("latestTask", latestTask(scope));
+        result.put("recentTickets", store.rows("select " + TICKET_FIELDS + " from " + TICKET_FROM + where+" order by k.id desc limit 5",scope.with()));
+        result.put("recentAlerts", store.rows("select " + ALERT_FIELDS + " from " + ALERT_FROM + where+" order by a.id desc limit 5",scope.with()));
+        result.put("workItems", Map.of(
+            "mine",query(TICKET_FIELDS,TICKET_FROM,WORK_ORDER,workItems("mine",actor).scoped(actor,teamId),1,5),
+            "unassigned",query(TICKET_FIELDS,TICKET_FROM,WORK_ORDER,workItems("unassigned",actor).scoped(actor,teamId),1,5),
+            "recovery",query(TICKET_FIELDS,TICKET_FROM,WORK_ORDER,workItems("recovery",actor).scoped(actor,teamId),1,5)));
+        return result;
     }
 }

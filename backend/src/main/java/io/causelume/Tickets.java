@@ -145,7 +145,10 @@ class Tickets {
         int changed=store.db.update("update tickets set status=?,assignee_id=?,priority=?,verification=?,version=version+1,review=case when ?='CLOSE' then ? else review end where id=? and version=?",
             next,assignee,priority,verification,action,note,id,input.version);
         if(changed==0) throw new Problem(409,"工单已更新，请刷新");
-        if(action.equals("CLOSE") && input.postmortem!=null) {
+        if(action.equals("CLOSE") && input.postmortem==null) {
+            // A note-only closure supersedes the previous review after a reopen.
+            store.db.update("update tickets set impact=null,incident_started_at=null,incident_ended_at=null,cause=null,uncertainty=null where id=?",id);
+        } else if(action.equals("CLOSE")) {
             var review=input.postmortem;
             if(review.startedAt==null || review.endedAt==null || review.endedAt.isBefore(review.startedAt))
                 throw new Problem(400,"复盘时间范围无效");

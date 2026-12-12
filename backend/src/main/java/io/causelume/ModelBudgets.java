@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.env.Environment;
@@ -75,16 +76,23 @@ class ModelBudgets {
         }
     }
 
+    record Budget(String mode,String dailyBudgetUsd,String reservationUsd,String usageDateUtc,List<ModelUsage> usageByModel,
+                  List<Map<String,Object>> reservations,Long nextCursor) {}
+
     @GetMapping @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
-    Object overview(HttpServletRequest req) {
+    Budget overview(@RequestParam(required=false) Long afterId,@RequestParam(required=false) String state,HttpServletRequest req) {
         Access.actor(req).admin();
+        if(afterId!=null && afterId<1) throw new Problem(400,"afterId 必须是正整数");
+        if(state!=null) Problem.choice(state,Set.of("UNKNOWN"),"state");
+        long cursor=afterId==null ? Long.MAX_VALUE : afterId;
+        var rows=store.rows("select * from model_reservations where task_id<?"+
+            (state==null ? "" : " and state='UNKNOWN'")+" order by task_id desc limit 101",cursor);
         String daily=env.getProperty("MODEL_DAILY_BUDGET_USD","").strip();
         var today=LocalDate.now(ZoneOffset.UTC);
-        return Map.of("mode",env.getProperty("AGENT_MODE","offline"),
-            "dailyBudgetUsd",daily,
-            "reservationUsd",daily.isEmpty() ? "" : env.getProperty("MODEL_RESERVATION_USD",""),
-            "usageDateUtc",today.toString(),"usageByModel",dailyUsage(today),
-            "reservations",store.rows("select * from model_reservations order by task_id desc limit 100"));
+        return new Budget(env.getProperty("AGENT_MODE","offline"),daily,
+            daily.isEmpty() ? "" : env.getProperty("MODEL_RESERVATION_USD",""),
+            today.toString(),dailyUsage(today),rows.subList(0,Math.min(100,rows.size())),
+            rows.size()>100 ? (Long)rows.get(99).get("taskId") : null);
     }
 
     record ModelUsage(String model,int investigations,int called,int skipped,int unknownExecution,

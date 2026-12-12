@@ -14,7 +14,9 @@ Java 绑定服务的数据源、`service` 和 `environment` 标签，并创建�
 | `POST /investigate` | `taskId,sourceId,service,environment,windowStart,windowEnd,allowModel`。时间采用带时区的 ISO 8601 格式，窗口大于零且不超过 24 小时 |
 | 调查结果 | `taskId,service,sourceId,mode,modelExecution,snapshotId,sampledAt,evidence,possibleCause,uncertainty,recommendation,usage`；真实源另返回 `environment,windowStart,windowEnd,completeness,observations` |
 
-生产的只读注册文件由 `SOURCE_REGISTRY_FILE` 指定。修改文件后重新创建 agent。`deployment/observability/sources.json` 给出本项目内部示例。外部数据源可分别在 `prometheus` 或 `loki` 节点增加 `"secretFile":"/run/secrets/reader_token"` 以发送 Bearer 凭据；请求运行时读取文件，路径限定在 `SOURCE_SECRET_DIR`（默认 `/run/secrets`）之下。注册文件只接受固定 HTTP(S) origin，配置 Bearer 凭据的外部源必须使用 HTTPS。API 只接受登记 ID、时间及受限标签字符，查询模板在服务端生成，拒绝重定向，不使用环境代理。部署者须保护注册文件、内部 DNS，并对外部数据源施加只读角色和网络出口限制。业务 API 不能写入注册表。生产内置源使用查询网关执行 GET 路径白名单，Python 与 Loki/Prometheus 的采集网络隔离。
+生产的只读注册文件由 `SOURCE_REGISTRY_FILE` 指定。`deployment/observability/sources.json` 给出本项目内部示例。数据源 `id` 必须唯一，符合 `[A-Za-z0-9_.-]{1,64}`，与 Java 服务绑定限制一致。`checkout-demo` 为保留编号。升级前请检查自定义注册文件中是否有超过 64 个字符的编号，修正后重新创建 Agent。
+
+外部数据源可分别在 `prometheus` 或 `loki` 节点增加 `"secretFile":"/run/secrets/reader_token"` 以发送 Bearer 凭据。请求运行时读取文件，路径限定在 `SOURCE_SECRET_DIR`（默认 `/run/secrets`）之下。注册文件只接受固定 HTTP(S) origin，配置 Bearer 凭据的外部源必须使用 HTTPS。API 只接受登记 ID、时间及受限标签字符，查询模板在服务端生成，拒绝重定向，不使用环境代理。部署者须保护注册文件、内部 DNS，并对外部数据源施加只读角色和网络出口限制。业务 API 不能写入注册表。生产内置源使用查询网关执行 GET 路径白名单，Python 与 Loki/Prometheus 的采集网络隔离。
 
 ## 真实源与覆盖范围
 
@@ -63,7 +65,7 @@ docker run --rm --network none --pull never `
   --mount "type=bind,src=$fixture,dst=/contract/verify_holmes_snapshot.py,readonly" `
   --mount "type=bind,src=$config,dst=/contract/holmes-observations.yaml,readonly" `
   --mount "type=bind,src=$models,dst=/contract/holmes-models.yaml,readonly" `
-  --entrypoint python ghcr.io/w205614/causelume-holmes:v1.3.1 `
+  --entrypoint python ghcr.io/w205614/causelume-holmes:v1.4.0 `
   /contract/verify_holmes_snapshot.py
 ```
 

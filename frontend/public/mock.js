@@ -8,6 +8,7 @@ const services = [
   {
     id: 1,
     name: "checkout",
+    environment: "demo", sourceId: "checkout-demo",
     description: "订单结算服务",
     resource: "HTTP · /checkout",
   },
@@ -30,9 +31,10 @@ const alerts = [
     serviceId: 1,
     source: "demo",
     externalId: "checkout-503",
+    lifecycleStatus: "FIRING", fingerprint: "fixture-503",
     severity: "CRITICAL",
     title: "结算接口持续返回 503",
-    occurredAt: now(),
+    occurredAt: new Date(Date.now() - 43 * 60000).toISOString(),
   },
   {
     id: 2,
@@ -75,6 +77,7 @@ tickets[0].createdAt = sampleTime(42);
 tickets[0].status = "PROCESSING";
 tickets[0].assigneeId = 2;
 tickets[0].version = 3;
+tickets[0].priority = "P1";
 tickets[0].timeline = [
   trace("CREATE", "admin", "根据结算接口持续 503 的告警创建工单。", 42),
   trace("ASSIGN", "admin", "已分派给当班运维，优先核查结算依赖。", 38),
@@ -92,7 +95,9 @@ for (const [id, serviceId, title, status, minutes] of [
     title,
     status,
     version: 1,
-    assigneeId: 2,
+    assigneeId: id === 2 ? 1 : 2,
+    priority: id === 2 ? "P2" : "P3",
+    verification: ["VERIFIED", "CLOSED"].includes(status) ? "PASSED" : null,
     createdAt: sampleTime(minutes),
     timeline: [
       trace("CREATE", "operator", "从服务巡检记录创建示例工单。", minutes),
@@ -118,8 +123,10 @@ const tasks = [
     startedAt: sampleTime(26),
     finishedAt: sampleTime(25),
     summary: "连接池无可用许可，结算请求返回 503。",
+    feedbackRating: "HELPFUL",
     feedback: "已核对模拟请求日志与错误计数，下一步检查池容量。",
     result: {
+      service: "checkout", environment: "demo", sourceId: "checkout-demo",
       sampledAt: sampleTime(26),
       snapshotId: "00000000000000000000000000000001",
       evidence: [
@@ -146,8 +153,8 @@ const passwords = new Map([
 let me;
 export const demo = true;
 export async function request(path, body) {
-  if (path === "/notifications") return { items: [], nextCursor: null };
-  if (path === "/budget") return { mode: "模拟数据", dailyBudgetUsd: "", reservationUsd: "", reservations: [] };
+  if (path.split("?")[0] === "/notifications") return { items: [], nextCursor: null };
+  if (path.split("?")[0] === "/budget") return { mode: "模拟数据", dailyBudgetUsd: "", reservationUsd: "", reservations: [] };
   if (path === "/sources") return { sources: [{ id: "checkout-demo", name: "模拟 checkout" }] };
   if (path === "/account/profile") { me.email = body.email; return { ok: true }; }
 
@@ -180,7 +187,9 @@ export async function request(path, body) {
     mine: t.assigneeId === me.id && ["ASSIGNED", "PROCESSING", "VERIFIED"].includes(t.status),
     unassigned: (t.status === "OPEN" && !t.assigneeId) ||
       (t.status !== "CLOSED" && users.some(u => u.id === t.assigneeId && u.active === false)),
-    recovery: false,
+    open: t.status !== "CLOSED",
+    recovery: ["OPEN", "ASSIGNED", "PROCESSING"].includes(t.status) &&
+      alerts.some(a => a.id === t.alertId && a.resolvedAt) && (me.role === "ADMIN" || me.id === t.assigneeId),
   })[scope]).sort((a, b) => (a.priority || "P3").localeCompare(b.priority || "P3") ||
     a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
   if (pathname === "recovery/status") return { configured: false };
@@ -204,6 +213,9 @@ export async function request(path, body) {
         states.map((s) => [s, rows.filter((r) => r[key] === s).length]),
       );
     return {
+      activeCriticalAlerts: alerts.filter(a => a.severity === "CRITICAL" && a.lifecycleStatus === "FIRING").length,
+      latestTask: { ...tasks[0], serviceName: tasks[0].result.service,
+        ticketTitle: tickets.find(t => t.id === tasks[0].ticketId).title },
       openTickets: tickets.filter((t) => t.status !== "CLOSED").length,
       criticalAlerts: alerts.filter((a) => a.severity === "CRITICAL").length,
       activeTasks: tasks.filter((t) =>
@@ -239,7 +251,9 @@ export async function request(path, body) {
     const scoped = group === "tickets" && params.has("scope") ? work(params.get("scope")) : collection;
     const filtered = scoped.filter(
       (row) =>
-        ["status", "severity", "serviceId", "assigneeId", "ticketId"].every(
+        (params.get("scope") !== "active" || ["PENDING", "RUNNING"].includes(row.status)) &&
+        (!params.has("lifecycle") || row.lifecycleStatus === params.get("lifecycle")) &&
+        ["status", "severity", "serviceId", "assigneeId", "ticketId", "priority"].every(
           (key) => {
             if (!params.has(key)) return true;
             const value =
@@ -272,7 +286,7 @@ export async function request(path, body) {
         ...row,
         serviceName: serviceName(row),
         assigneeName: users.find((u) => u.id === row.assigneeId)?.username,
-        ticketId: tickets.find((t) => t.alertId === row.id)?.id,
+        ...(group === "alerts" ? { ticketId: tickets.find(t => t.alertId === row.id)?.id } : {}),
       };
     });
     return { page, size, items, total: filtered.length };
@@ -287,17 +301,28 @@ export async function request(path, body) {
       ASSIGN: [item.status === "ASSIGNED" ? "ASSIGNED" : "OPEN", "ASSIGNED"],
       REASSIGN: item.status === "VERIFIED" ? ["VERIFIED", "VERIFIED"] : ["PROCESSING", "PROCESSING"],
       START: ["ASSIGNED", "PROCESSING"],
-      VERIFY: ["PROCESSING", "VERIFIED"],
+      VERIFY: ["PROCESSING", body.verification === "PASSED" ? "VERIFIED" : "PROCESSING"],
+      REOPEN: ["CLOSED", "PROCESSING"],
       CLOSE: ["VERIFIED", "CLOSED"],
     }[body.action];
     if (item.version !== body.version || (step && step[0] !== item.status))
       throw Error("状态已变化，请刷新");
+    if (body.postmortem && body.postmortem.endedAt < body.postmortem.startedAt)
+      throw Error("复盘时间范围无效");
     if (step) item.status = step[1];
     if (["ASSIGN", "REASSIGN"].includes(body.action)) item.assigneeId = Number(body.assigneeId);
-    if (body.action === "CLOSE") item.review = body.note;
+    if (body.action === "PRIORITY") item.priority = body.priority;
+    if (body.action === "REOPEN") item.verification = null;
+    if (body.action === "VERIFY") item.verification = body.verification;
+    if (body.action === "CLOSE") {
+      const { impact, cause, uncertainty, startedAt, endedAt } = body.postmortem;
+      Object.assign(item, { review: body.note, impact, cause, uncertainty,
+        incidentStartedAt: startedAt, incidentEndedAt: endedAt });
+    }
     item.version++;
     item.timeline.push({
       action: body.action,
+      outcome: body.verification ?? body.priority,
       actor: me.username,
       note: body.note,
       createdAt: now(),
@@ -319,6 +344,7 @@ export async function request(path, body) {
   }
   if (operation === "feedback") {
     item.feedback = body.feedback;
+    item.feedbackRating = body.rating;
     return item;
   }
   let record = { ...body, id: collection.length + 1, createdAt: now() };
@@ -329,6 +355,7 @@ export async function request(path, body) {
     if (existing) return existing;
     Object.assign(record, {
       status: "OPEN",
+      priority: "P3",
       version: 0,
       timeline: [
         {
@@ -350,7 +377,9 @@ export async function request(path, body) {
     Object.assign(record, {
       status: "SUCCEEDED",
       mode: "模拟数据",
+      summary: "示例依赖连接超时", startedAt: now(), finishedAt: now(),
       result: {
+        service: serviceName(tickets.find(t => t.id === body.ticketId)), environment: "demo",
         evidence: [{ source: "模拟日志", detail: "示例请求返回 503" }],
         possibleCause: "示例依赖连接超时",
         uncertainty: "仅用于界面演示",

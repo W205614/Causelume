@@ -53,8 +53,7 @@ def is_timestamp(value):
         return False
 
 
-def sample_checkout(url, token):
-    snapshot = read_json(url + "/snapshot", token)
+def freeze_checkout(snapshot):
     if not isinstance(snapshot, dict) or snapshot.get("service") != "checkout":
         abort(502, "快照来源无效")
     snapshot_id, at = snapshot.get("snapshotId"), snapshot.get("sampledAt")
@@ -82,7 +81,8 @@ def sample_checkout(url, token):
     if row is not None:
         detail = f'{row["at"]} request={row["id"]} status={row["status"]} event={row["event"]}'
         evidence.append({"source": "checkout:/logs", "detail": detail})
-    return {"snapshotId": snapshot_id, "sampledAt": at, "evidence": evidence}, snapshot
+    return {"snapshotId": snapshot_id, "sampledAt": at, "service": "checkout", "sourceId": DEMO["id"],
+            "evidence": evidence}, snapshot
 
 
 def offline_analysis(latest_error):
@@ -284,8 +284,7 @@ def create_app():
         if source_id == DEMO["id"]:
             if body.get("service") != "checkout" or body.get("team") is not None:
                 abort(422, "该服务尚未登记诊断工具")
-            observations, snapshot = sample_checkout(demo_url, evidence_token)
-            observations.update(service="checkout", sourceId=source_id)
+            observations, snapshot = freeze_checkout(read_json(demo_url + "/snapshot", evidence_token))
         else:
             observations = observe(registry[source_id], body)
             snapshot = None

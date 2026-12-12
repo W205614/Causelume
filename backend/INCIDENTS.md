@@ -12,8 +12,8 @@
 |---|---|
 | PRIORITY | priority，调整未关闭工单优先级 |
 | VERIFY | verification 为 PASSED、FAILED 或 UNKNOWN；仅 PASSED 转入 VERIFIED。旧客户端未传此字段时，显式 VERIFY 动作按 PASSED 记录 |
-| CLOSE | VERIFIED 方可关闭。可附 postmortem，包含 impact、startedAt、endedAt、cause、uncertainty。兼容旧客户端单段 note 复盘 |
-| REOPEN | 关闭后重新处理。负责人有效则进入 PROCESSING，否则重新进入 OPEN 等待派工 |
+| CLOSE | VERIFIED 方可关闭。可附 postmortem，包含 impact、startedAt、endedAt、cause、uncertainty。每次关闭替换当前复盘，旧客户端只传 note 时清空上次的结构化字段。历次关闭说明仍保留在时间线 |
+| REOPEN | 关闭后重新处理。负责人有效则进入 PROCESSING，否则重新进入 OPEN 等待派工。重新处理期间仍可查看上次关闭的复盘 |
 
 工单负责人或平台管理员可 POST `/api/tickets/{id}/improvements`，填写 `title`、`ownerId`、`dueDate`。他们和改进项负责人可 POST `/api/tickets/{id}/improvements/{itemId}` 更新 `status`（`OPEN` 或 `DONE`），完成时可附 `evidence`。账号离队或停用后，无接手人的未完成改进项留在原工单，由工单负责人、本队管理员或平台管理员 POST `/api/tickets/{id}/improvements/{itemId}/assign`，提交接手人的 `ownerId`。接手人须为本队启用成员。改进项的变更同步更新工单版本、时间线和操作审计。
 

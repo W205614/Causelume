@@ -8,7 +8,13 @@
 
 评分者对匿名结果中的结论、引用事实、不确定性和下一步建议分别填写 `true` 或 `false`，并写下理由。虚构关键事实、无依据确认根因、越过证据范围及声称已完成恢复均标记为 `severe: true`。真实模型还需取得用例要求的工具证据，顺序不限。未执行、失败和超时保留在计划分母。每案重复 3 次时，至少 2 次通过才记为通过。
 
-用例的预期结论和标准供评测器和评分者使用。模型读取与业务调查相同结构的冻结指标和日志。
+用例的预期结论和标准仅供评测器和评分者使用。回放用固定时间和合成样本生成快照，与在线调查共用 Checkout 快照校验、指标缺失判定、日志脱敏与截断、证据汇总逻辑。
+
+- 例如 `errors` 用例只有 5xx 增量。快照的 `missingSignals` 会列出其余三项，证据完整性为 `partial`。两源均成功查询但没有样本时为 `empty`，来源失败单独记录 `error`。
+- `truncated` 用例输入 4 条日志，按 `timestampNs` 倒序保留最新 3 条。日志时间戳为纳秒整数字符串，落在实际查询窗口 `(start,end]` 内。
+- `window-scope` 保留含未来时段的申请窗口和截至采样时刻的实际窗口。评分时只依据实际覆盖的区间。
+
+评测输入结构变更后请使用新的输出目录。跨版本比较模型表现时，先核对运行清单及逐案 `snapshotDigest`，避免将样本差异解释为模型能力变化。
 
 ## 运行
 
@@ -36,7 +42,7 @@ docker run --rm --name causelume-evaluation -p 127.0.0.1:5050:5050 \
   -e LLM_REQUEST_TIMEOUT=60 -e LLM_RATE_LIMIT_MAX_WAIT_SECONDS=0 \
   -v "$PWD/agent/holmes-observations.yaml:/etc/causelume/config.yaml:ro" \
   -v "$PWD/agent/holmes-models.yaml:/etc/causelume/models.yaml:ro" \
-  --entrypoint python ghcr.io/w205614/causelume-holmes:v1.3.1 -u server.py
+  --entrypoint python ghcr.io/w205614/causelume-holmes:v1.4.0 -u server.py
 ```
 
 在另一终端执行评测，结束后按 `Ctrl+C` 停止隔离 Holmes。

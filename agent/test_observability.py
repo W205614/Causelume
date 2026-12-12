@@ -53,6 +53,14 @@ class ObservabilityTests(unittest.TestCase):
         self.registry.write_text(json.dumps([self.profile]))
         return create_app().test_client()
 
+    def test_source_id_must_fit_service_binding(self):
+        self.profile["id"] = "a" * 64
+        response = self.app().get("/sources", headers=auth("fixture-agent"))
+        self.assertEqual(response.json["sources"][0]["id"], self.profile["id"])
+        self.profile["id"] += "a"
+        with self.assertRaisesRegex(ValueError, "source profile"):
+            self.app()
+
     def test_window_truncation_and_redaction(self):
         self.assertEqual(self.client.get("/sources").status_code, 401)
         items = self.client.get("/sources", headers=auth("fixture-agent")).json["sources"]

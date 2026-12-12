@@ -22,9 +22,9 @@ try {
   await page.getByRole("button",{name:"登录",exact:true}).click();
   if (process.env.CAUSELUME_REQUIRE_ENROLLMENT === "1") {
     await expect(page.getByText("请先完成二次验证绑定，再使用工作区。")).toBeVisible();
-    await expect(page.getByRole("link",{name:"运维概览"})).toHaveCount(0);
+    await expect(page.getByRole("link",{name:"值班工作台"})).toHaveCount(0);
   } else {
-    await expect(page.getByRole("heading",{name:"运维概览"})).toBeVisible();
+    await expect(page.getByRole("heading",{name:"值班工作台"})).toBeVisible();
     await page.getByRole("link",{name:"账户安全",exact:true}).click();
   }
   await page.getByRole("button",{name:"绑定验证器",exact:true}).click();

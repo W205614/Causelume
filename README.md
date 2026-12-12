@@ -1,53 +1,39 @@
-# Causelume · 故障诊断与协作平台
+# Causelume · AI 辅助故障诊断与事件协作平台
 
-Causelume 面向个人开发者和小团队，将告警、工单、AI 故障调查与复盘串成一条处理流程。值班人员可以结合指标和日志定位问题，协作处理故障，并保留可追溯的证据与恢复记录。
+面向个人开发者和小型技术团队。Causelume 把告警、工单、只读调查、恢复验证和复盘放在同一个工作台里。Agent 读取冻结的指标和脱敏日志，值班人员核对证据、处理故障并确认恢复。
 
 [![Verify](https://github.com/W205614/Causelume/actions/workflows/verify.yml/badge.svg)](https://github.com/W205614/Causelume/actions/workflows/verify.yml)
 
-[快速开始](#快速开始) · [第一次体验](#第一次体验) · [源码阅读入口](#源码阅读入口) · [文档导航](docs/README.md) · [Linux 部署](docs/production-setup.md)
+[快速开始](#快速开始) · [第一次体验](#第一次体验) · [完整故障流程](#完成一条故障流程) · [源码阅读入口](#源码阅读入口) · [文档导航](docs/README.md) · [Linux 部署](docs/production-setup.md)
 
-当前版本：[v1.3.1](https://github.com/W205614/Causelume/releases/tag/v1.3.1)。应用通过公开 Docker/OCI 镜像分发，源码和第三方对应源码随 Release 提供。
-
-v1.3.1 更新可选 HolmesGPT 镜像的依赖，并恢复冻结日志和指标的成对校验。 [补丁说明](docs/release-1.3.1.md)
-
-v1.3.0 加入冻结证据回放、逐案盲评和模型用量统计。正式镜像已在隔离数据上用真实模型完成 Checkout 故障调查、恢复关单和重启读回。 [v1.3.0 评测与验收结果](docs/release-1.3.0.md) · [复跑说明](docs/agent-evaluation.md)
-
-- **体验界面**　打开部署后的 `/?demo=1`。页面标记「模拟数据」，可以试派工和调查；刷新会重置样例。
-- **验证完整流程**　使用默认的离线模式。示例 checkout 会真正返回 503、生成日志与指标，Python 使用规则分析，全程无需模型密钥。
-- **接入模型**　HolmesGPT 的两个只读工具复查该次调查冻结的证据。模型给出推断和不确定性，由负责人核对。真实调用会产生供应商费用。
+**[v1.4.0](https://github.com/W205614/Causelume/releases/tag/v1.4.0)** 为本阶段功能定稿版，后续按使用反馈维护。[版本说明](docs/release-1.4.0.md) · [模型评测方法](docs/agent-evaluation.md) · [历史版本](https://github.com/W205614/Causelume/releases)
 
 ## 控制台实景
 
-这张截图来自 v1.1.0 的隔离验收。值班人员为同一工单调整查询窗口后再次发起调查，页面保留该次独立快照、查询范围、数据源采样状态和人工反馈。示例使用合成工单与日志，运行于离线规则模式。
+部署后打开 `/?demo=1`，以 `admin` 或 `operator` 登录，密码为 `demo`。以下截图使用浏览器内的合成数据，刷新后恢复样例。
 
-![调查详情显示独立快照、查询窗口、Loki 截断样本、Prometheus 无样本和人工反馈](docs/images/investigation-v1.1.0.png)
+![值班工作台显示待办、当前严重告警和最新 Agent 调查](docs/images/overview.png)
+
+### 一次结算接口 503 的处理过程
+
+1. **接手工单**　从工作台打开「结算接口持续返回 503」，核对负责人、优先级和处理进度。工单保留每次调查及其处理时间线。
+2. **核对证据**　打开调查 #1。样例中最近 18 次请求有 6 次返回 5xx，日志出现 `pool_exhausted`。需要继续检查连接占用时间和池容量，现有证据无法确定深层原因。
+3. **人工验证**　修复后由负责人重新请求并记录结果。选择失败或未知会继续处理，验证通过后才能关闭并复盘。后续改进项可指定负责人和到期日。
+
+![调查报告区分现场证据、推断、不确定性与人工反馈](docs/images/investigation.png)
 
 <details>
-<summary>查看值班概览、工单时间线和手机布局</summary>
+<summary>展开工单处理时间线与手机布局</summary>
 
-[查看 v1.1.0 手机端值班待办](docs/images/on-call-v1.1.0-mobile.png)
+![工单进度、处理时间线及关联调查](docs/images/ticket-timeline.png)
 
-以下为内置演示模式的样例界面。
-
-![演示模式的运维概览](docs/images/overview.png)
-
-![工单详情及负责人处理时间线](docs/images/ticket-timeline.png)
-
-![并排核对现场证据、诊断推断和反馈](docs/images/investigation.png)
-
-[查看 390 像素宽的调查详情](docs/images/investigation-mobile.png)
+![手机上的调查报告](docs/images/investigation-mobile.png)
 
 </details>
 
-v1.2.0 正式镜像在隔离环境验证了同名服务的告警归队、团队证据隔离、单工单邀请与撤销，以及原有 Checkout 503 → 200 闭环。 [v1.2.0 发布验收](https://github.com/W205614/Causelume/releases/tag/v1.2.0)
-
-v1.1.0 正式镜像曾在隔离环境通过一次真实模型调查。使用合成 Prometheus 指标和 Loki 日志，验证了自定义取证窗口、两项冻结证据工具和报告回读。 [v1.1.0 补验记录](docs/release-1.1.0.md)
-
-以下为 **v1.0.3 实际模型调查**，于 2026-11-10 在隔离环境使用合成 checkout 故障采集。左侧是冻结指标、日志及两项真实工具返回，右侧是模型推断和不确定性；分析建议需要人工核对。
-
-![v1.0.3 真实调查：两项冻结工具证据、模型推断与已保存的人工反馈](docs/images/investigation-v1.0.3.png)
-
-这次历史调查走完了 503→200 恢复闭环。画面展示调查时点的分析，恢复由操作员另行验证。素材来源与边界见 [v1.0.3 发布验证](docs/release-1.0.3.md)。
+- **离线实测**　用[验收脚本](#完成一条故障流程)在隔离环境中触发真实 HTTP 503，按规则分析，恢复后实测 200。无需模型密钥。
+- **可选模型**　HolmesGPT 通过两项只读工具核对本次冻结的证据。调查页显示实际工具调用和用量，模型调用可能产生费用。[配置与数据边界](agent/README.md)
+- **评测**　[冻结证据评测](docs/agent-evaluation.md)覆盖来源失败、样本截断、未来窗口及同名服务等场景。[v1.3.0 模型对照](docs/release-1.3.0.md)保留当时的用例和评分口径。
 
 ## 适用范围与主要能力
 
@@ -85,12 +71,12 @@ docker compose version
 
 首次启动需要联网从 GHCR 拉取公开镜像，无需登录 GitHub。默认采用离线调查模式，无需模型密钥、域名或 SMTP。
 
-v1.3.1 发布镜像的平台为 `linux/amd64`。Windows Docker Desktop 使用 Linux 容器，Linux x86-64 使用 Docker Engine 与 Compose。ARM64 和 macOS 未做本版宿主验收。
+v1.4.0 发布镜像的平台为 `linux/amd64`。Windows Docker Desktop 使用 Linux 容器，Linux x86-64 使用 Docker Engine 与 Compose。ARM64 和 macOS 未做本版宿主验收。
 
 ### 获取版本并配置
 
 ~~~sh
-git clone --branch v1.3.1 --depth 1 https://github.com/W205614/Causelume.git
+git clone --branch v1.4.0 --depth 1 https://github.com/W205614/Causelume.git
 cd Causelume
 python scripts/init_env.py
 ~~~
@@ -106,15 +92,15 @@ docker compose up -d --no-build --wait --wait-timeout 180 app agent checkout
 
 执行 `docker compose ps`，确认 `app`、`agent`、`checkout` 三个服务均为 `healthy`。
 
-以上命令使用 v1.3.1 Tag 的部署文件。`checkout` 使用与 `agent` 相同的镜像，通过独立命令启动示例服务。
+以上命令使用 v1.4.0 Tag 的部署文件。`checkout` 使用与 `agent` 相同的镜像，通过独立命令启动示例服务。
 
 | Compose 服务 | 默认公开镜像 |
 |---|---|
-| `app` | `ghcr.io/w205614/causelume-app:v1.3.1` |
-| `agent`、`checkout` | `ghcr.io/w205614/causelume-agent:v1.3.1` |
-| `holmes`（可选） | `ghcr.io/w205614/causelume-holmes:v1.3.1` |
+| `app` | `ghcr.io/w205614/causelume-app:v1.4.0` |
+| `agent`、`checkout` | `ghcr.io/w205614/causelume-agent:v1.4.0` |
+| `holmes`（可选） | `ghcr.io/w205614/causelume-holmes:v1.4.0` |
 
-App、Agent 和 Holmes 均提供版本标签与对应的完整源码提交号标签。[Release 镜像清单](https://github.com/W205614/Causelume/releases/download/v1.3.1/images.json)记录源码提交和不可变摘要。[app Package](https://github.com/users/W205614/packages/container/package/causelume-app) · [agent Package](https://github.com/users/W205614/packages/container/package/causelume-agent)
+App、Agent 和 Holmes 均提供版本标签与对应的完整源码提交号标签。[Release 镜像清单](https://github.com/W205614/Causelume/releases/download/v1.4.0/images.json)记录源码提交和不可变摘要。[app Package](https://github.com/users/W205614/packages/container/package/causelume-app) · [agent Package](https://github.com/users/W205614/packages/container/package/causelume-agent)
 
 ### 访问与登录
 
@@ -125,7 +111,7 @@ App、Agent 和 Holmes 均提供版本标签与对应的完整源码提交号标
 | [业务控制台](http://127.0.0.1:18760) | `admin` / `operator` | `.env` 中的 `APP_ADMIN_PASSWORD` / `APP_OPERATOR_PASSWORD` |
 | [界面演示](http://127.0.0.1:18760/?demo=1) | `admin` / `operator` | `demo` |
 
-业务控制台读写数据库；界面演示使用浏览器内的样例数据。先用 `admin` 登录业务控制台，可在概览查看服务和工单，在「服务与资源」查看内置的 checkout 服务。
+业务控制台读写数据库；界面演示使用浏览器内的样例数据。先用 `admin` 登录业务控制台，可在值班工作台查看服务和工单，在「服务与资源」查看内置的 checkout 服务。
 
 停止服务使用 `docker compose stop`；下次使用 `docker compose up -d --no-build --wait --wait-timeout 180 app agent checkout`。业务数据保存在 Docker 命名卷中，停止后保留。
 
@@ -146,8 +132,8 @@ App、Agent 和 Holmes 均提供版本标签与对应的完整源码提交号标
 
 1. 在浏览器打开 [checkout 示例请求](http://127.0.0.1:18761/checkout)，确认返回200，生成一条可供调查的请求样本。
 2. 用 `admin` 登录业务控制台，点击「创建工单」，选择 checkout，填写「核对 checkout 服务状态」。进入工单详情，点击「分派」，选择 `operator` 并填写处理说明。
-3. 用 `operator` 登录，从概览的「我的待处理」进入工单。点击「开始处理」，再发起调查。确认预览中的服务、离线模式和 checkout 近期快照，完成后查看证据和离线建议。接入 Prometheus/Loki 的服务可在预览中确认或修改取证时间窗口。
-4. 再次请求 checkout，确认返回 200。回到工单点击「验证恢复」，保存恢复依据。已验证工单继续显示在「我的待处理」，可从概览重新进入，完成「关闭并复盘」。填写影响、起止时间、原因和不确定性。复盘中分配给自己的改进项可从「我的改进事项」继续跟进。
+3. 用 `operator` 登录，从值班工作台的「我的待处理」进入工单。点击「开始处理」，再发起调查。确认预览中的服务、离线模式和 checkout 近期快照，完成后查看证据和离线建议。接入 Prometheus/Loki 的服务可在预览中确认或修改取证时间窗口。
+4. 再次请求 checkout，确认返回 200。回到工单点击「验证恢复」，按实测结果选择「通过」并保存恢复依据。已验证工单继续显示在「我的待处理」，可从值班工作台重新进入，完成「关闭并复盘」。填写影响、起止时间、原因和不确定性。复盘中分配给自己的改进项可从「我的改进事项」继续跟进。
 
 服务配置运行手册后，值班人员可从工单详情直接打开。需要交班时，管理员可以转派处理中或已验证的工单。
 
@@ -285,7 +271,7 @@ docs/        接入手册、接口说明、业务规则与验证记录
 .github/     CI 检查与镜像发布工作流
 ~~~
 
-追踪刚才的工单操作，可从 [控制台交互](frontend/public/app.js) 进入 [API 请求封装](frontend/public/api.js)，再看 [工单接口与事务](backend/src/main/java/io/causelume/Tickets.java)。调查链路依次经过 [任务创建](backend/src/main/java/io/causelume/Investigations.java)、[后台执行](backend/src/main/java/io/causelume/InvestigationWorker.java) 和 [采集与模型分析](agent/investigator.py)。
+追踪刚才的工单操作，可从 [控制台交互](frontend/public/app.js) 查看[工单与调查页面](frontend/public/incident-views.js)和 [API 请求封装](frontend/public/api.js)，再看 [工单接口与事务](backend/src/main/java/io/causelume/Tickets.java)。调查链路依次经过 [任务创建](backend/src/main/java/io/causelume/Investigations.java)、[后台执行](backend/src/main/java/io/causelume/InvestigationWorker.java) 和 [采集与模型分析](agent/investigator.py)。
 
 接口字段见 [API 契约](backend/API.md)，证据与模型工具见 [调查服务](agent/README.md)，其他操作按 [文档导航](docs/README.md) 查阅。
 
@@ -334,4 +320,4 @@ python scripts/verify_candidate.py
 
 本项目自有代码和素材采用 [MIT 许可证](LICENSE)，Copyright (c) 2026 W205614。第三方依赖和独立运行的外部组件保留各自许可证，详见 [第三方说明](THIRD_PARTY_NOTICES.md)。
 
-v1.3.1 镜像的 [第三方对应源码包](https://github.com/W205614/Causelume/releases/download/v1.3.1/causelume-v1.3.1-third-party-sources.zip) 可用 [本版 SHA256SUMS](https://github.com/W205614/Causelume/releases/download/v1.3.1/SHA256SUMS) 校验。
+v1.4.0 镜像的 [第三方对应源码包](https://github.com/W205614/Causelume/releases/download/v1.4.0/causelume-v1.4.0-third-party-sources.zip) 可用 [本版 SHA256SUMS](https://github.com/W205614/Causelume/releases/download/v1.4.0/SHA256SUMS) 校验。

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 import static org.junit.jupiter.api.Assertions.*;
@@ -86,6 +87,40 @@ class ModelBudgetTest {
         assertEquals(1,totals.getLast().skipped());
         assertEquals(0L,totals.getLast().inputTokens());
         assertTrue(unlimited.dailyUsage(date.minusDays(1)).isEmpty());
+    }
+
+    @Test void ledgerCursorFindsOlderUnknownCostsWithoutChangingDailyTotals() {
+        var request=new MockHttpServletRequest();
+        request.setAttribute("currentActor",new Actor(1L,"admin","ADMIN",null,false,false,0));
+        long ticket=store.insert("insert into tickets(service_id,title,status,creator_id,request_id) values(1,'ledger','ASSIGNED',1,?)",UUID.randomUUID());
+        var today=LocalDate.now(ZoneOffset.UTC);
+        long first=0;
+        for(int i=0;i<=100;i++) {
+            long id=store.insert("insert into tasks(ticket_id,creator_id,request_id,status) values(?,1,?,'FAILED')",ticket,UUID.randomUUID());
+            if(i==0) first=id;
+            store.db.update("insert into model_reservations(task_id,reserved_usd,state,budget_date) values(?,0.5,'UNKNOWN',?)",id,today.minusDays(1));
+        }
+        long current=task(ticket);
+        budgets.reserve(current);
+        var all=budgets.overview(null,null,request);
+        assertEquals(current,all.reservations().getFirst().get("taskId"));
+        assertEquals(100,all.reservations().size());
+        var pending=budgets.overview(null,"UNKNOWN",request);
+        assertEquals(100,pending.reservations().size());
+        assertTrue(pending.reservations().stream().allMatch(r->"UNKNOWN".equals(r.get("state"))));
+        assertEquals(pending.reservations().getLast().get("taskId"),pending.nextCursor());
+        var last=budgets.overview(pending.nextCursor(),"UNKNOWN",request);
+        assertEquals(1,last.reservations().size());
+        assertEquals(first,last.reservations().getFirst().get("taskId"));
+        assertNull(last.nextCursor());
+        assertEquals(1,all.usageByModel().size());
+        assertEquals(all.usageByModel(),last.usageByModel());
+        budgets.settle(first,new ModelBudgets.Settlement(new BigDecimal("0.1"),"provider invoice"),request);
+        assertTrue(budgets.overview(pending.nextCursor(),"UNKNOWN",request).reservations().isEmpty());
+        assertThrows(Problem.class,()->budgets.overview(0L,null,request));
+        assertThrows(Problem.class,()->budgets.overview(null,"INVALID",request));
+        request.setAttribute("currentActor",new Actor(2L,"operator","OPERATOR",null,false,false,0));
+        assertEquals(403,assertThrows(Problem.class,()->budgets.overview(null,"UNKNOWN",request)).status);
     }
 
     private long task(long ticket) {

@@ -93,8 +93,19 @@ class IncidentReviewTest {
         var markdown=call(path+"/export?format=markdown",Map.of());assertEquals(200,markdown.statusCode());assertTrue(markdown.body().contains("saturated upstream pool"));
         assertEquals(exports+2,store.db.queryForObject("select count(*) from audit where action='EXPORT_TICKET'",Long.class));
         assertEquals(403,call("retention/preview",null).statusCode());
-        assertEquals("PROCESSING",act("REOPEN",Map.of()).get("status").asString());
+        var reopened=act("REOPEN",Map.of());
+        assertEquals("PROCESSING",reopened.get("status").asString());
+        assertEquals("saturated upstream pool",reopened.get("cause").asString());
         assertEquals("P2",act("PRIORITY",Map.of("priority","P2")).get("priority").asString());
+        var verified=act("VERIFY",Map.of("verification","PASSED"));
+        var reclosed=ok(path+"/actions",Map.of("action","CLOSE","version",verified.get("version"),"note","new review"));
+        assertEquals("new review",reclosed.get("review").asString());
+        var latest=ok(path+"/export",Map.of()).get("ticket");
+        for(String field:new String[]{"impact","incidentStartedAt","incidentEndedAt","cause","uncertainty"}) {
+            assertTrue(reclosed.get(field).isNull(),field);
+            assertTrue(latest.get(field).isNull(),field);
+        }
+        assertEquals(0,ok("tickets/page?q=saturated",null).get("total").asLong());
         login("admin");settings.put("active",false);settings.put("runbook","https://example.invalid/guide");ok("services/"+sid,settings);
         assertEquals(409,call("tickets",Map.of("serviceId",sid,"requestId",UUID.randomUUID(),"title","new")).statusCode());
         assertTrue(ok("retention/preview",null).get("previewOnly").asBoolean());

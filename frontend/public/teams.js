@@ -18,10 +18,13 @@ export function teamsPage({ teams, members, admin }) {
 
 export function collaborationPage(data) {
   if (!data.shared) {
-    return '<h1>协作工单</h1>' + (data.collaborations.length
+    const after = data.collaborations.at(-1)?.inviteId;
+    return '<h1>协作工单</h1>' +
+      (data.params.has("afterId") ? '<a href="#collaboration">返回最新邀请</a>' : "") + (data.collaborations.length
       ? '<ul>' + data.collaborations.map(t => '<li><a href="#collaboration/' + t.id + '">#' + t.id +
         ' · ' + esc(t.title) + '</a> · ' + esc(label(t.status)) + '</li>').join("") + '</ul>'
-      : '<p>暂无协作邀请。</p>');
+      : '<p>暂无协作邀请。</p>') +
+      (data.collaborations.length === 100 ? '<a href="#collaboration?afterId=' + after + '">更早邀请</a>' : "");
   }
   const t = data.shared;
   return '<p><a href="#collaboration">返回协作工单</a></p><div class="head"><h1>#' + t.id + ' ' + esc(t.title) +
@@ -51,12 +54,37 @@ export async function teamAction(op, arg, context) {
       fields => request("/teams/" + data.members.team.id + "/members/" + member.id + "/remove",
         { successorId: fields.successorId ? Number(fields.successorId) : null }));
   } else if (op === "invite") {
-    const available = data.tasks.filter(t => t.status === "SUCCEEDED");
-    const fields = available.map(t => '<label><input type="checkbox" name="task-' + t.id + '"> 共享调查 #' + t.id + '</label>').join("");
-    form("邀请跨团队协作", input("username", "协作账号") + fields,
+    const path = "/tasks/page?ticketId=" + ticket.id + "&status=SUCCEEDED&size=20&page=";
+    const first = await request(path + 1);
+    if (!isCurrent()) return true;
+    const choices = tasks => tasks.map(t => '<label><input type="checkbox" name="task-' + t.id +
+      '"> 调查 #' + t.id + ' · ' + esc(t.summary) + '</label>').join("");
+    form("邀请跨团队协作", input("username", "协作账号") +
+      '<p>将共享工单摘要、协作留言和勾选的调查证据（最多 100 项）。</p>' +
+      '<div id="share-tasks">' + choices(first.items) + '</div>' +
+      (first.total > first.size ? '<button type="button" id="older-tasks">更早调查</button>' : ""),
       values => request("/tickets/" + ticket.id + "/invites", {
-        username: values.username, taskIds: available.filter(t => values["task-" + t.id]).map(t => t.id),
+        username: values.username,
+        taskIds: Object.keys(values).filter(k => k.startsWith("task-")).map(k => Number(k.slice(5))),
       }));
+    const older = document.querySelector("#older-tasks");
+    let page = 1;
+    if (older) older.onclick = async () => {
+      older.disabled = true;
+      const form = older.form;
+      const message = form.querySelector(".error");
+      message.textContent = "";
+      try {
+        const result = await request(path + (page + 1));
+        form.querySelector("#share-tasks").insertAdjacentHTML("beforeend", choices(result.items));
+        page = result.page;
+        older.hidden = page * result.size >= result.total;
+      } catch (err) {
+        message.textContent = err.message;
+      } finally {
+        older.disabled = false;
+      }
+    };
   } else if (op === "inviteRevoke") {
     form("撤销协作邀请", "<p>受邀账号将失去该工单和共享调查的访问权限。</p>",
       () => request("/tickets/" + ticket.id + "/invites/" + arg + "/revoke", {}));

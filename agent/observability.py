@@ -18,7 +18,9 @@ from flask import abort
 
 DEMO = {"id": "checkout-demo", "name": "Checkout 演示窗口", "type": "demo"}
 LABEL = re.compile(r"[A-Za-z0-9_.-]{1,80}", re.ASCII)
+SOURCE_ID = re.compile(r"[A-Za-z0-9_.-]{1,64}", re.ASCII)
 PROM, LOKI = "prometheus", "loki"
+SIGNALS = {"min_up", "requests", "errors", "mean_seconds"}
 LOG_LIMIT = 3
 
 
@@ -43,7 +45,7 @@ def load_sources():
     endpoint_modes = {}
     for p in profiles:
         if (not isinstance(p, dict) or not {"id", "name", PROM, LOKI} <= p.keys() <= {"id", "name", PROM, LOKI, "teamScoped"}
-                or type(p.get("teamScoped", False)) is not bool or not isinstance(p["id"], str) or not LABEL.fullmatch(p["id"])
+                or type(p.get("teamScoped", False)) is not bool or not isinstance(p["id"], str) or not SOURCE_ID.fullmatch(p["id"])
                 or p["id"] in registry or p["id"] == DEMO["id"]
                 or not isinstance(p["name"], str) or not 1 <= len(p["name"]) <= 100):
             raise ValueError("Invalid or duplicate source profile")
@@ -215,22 +217,41 @@ def safe_log(line):
     return {"event": "unclassified", "format": "unstructured"}
 
 
+def new_view(kind, labels, start, end):
+    match = selector(labels)
+    duration = (end - start) // timedelta(milliseconds=1)
+    query = metric_query(match, duration) if kind == PROM else "{" + match + "}"
+    return {"source": kind, "query": query, "windowStart": start.isoformat(timespec="milliseconds"),
+            "windowEnd": end.isoformat(timespec="milliseconds"), "samples": [], "truncated": False}
+
+
+def set_log_samples(view, entries):
+    view["truncated"] = len(entries) > LOG_LIMIT
+    for ns, line in sorted(entries, key=lambda r: r[0], reverse=True)[:LOG_LIMIT]:
+        view["samples"].append({"timestampNs": str(ns), **safe_log(line)})
+
+
+def finish_view(view, warnings=False):
+    samples = view["samples"]
+    if view["source"] == PROM:
+        view["missingSignals"] = sorted(SIGNALS - {row["signal"] for row in samples})
+    partial = warnings or view["truncated"] or (samples and view.get("missingSignals"))
+    view.update(status="ok" if samples else "empty", completeness="partial" if partial else "complete")
+
+
 def read_view(kind, profile, labels, start, end):
     epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
     start_ms, end_ms = ((instant - epoch) // timedelta(milliseconds=1) for instant in (start, end))
-    match = selector(labels)
-    query = metric_query(match, end_ms - start_ms) if kind == PROM else "{" + match + "}"
-    view = {"source": kind, "query": query, "windowStart": start.isoformat(timespec="milliseconds"),
-            "windowEnd": end.isoformat(timespec="milliseconds"), "samples": [], "truncated": False}
+    view = new_view(kind, labels, start, end)
     try:
         if kind == PROM:
-            reply = get_json(profile[kind], "/api/v1/query", {"query": query, "time": view["windowEnd"], "timeout": "3s"})
+            reply = get_json(profile[kind], "/api/v1/query", {"query": view["query"], "time": view["windowEnd"], "timeout": "3s"})
             data = reply["data"]
             if data["resultType"] != "vector" or not isinstance(data["result"], list) or len(data["result"]) > 4:
                 raise SourceError("指标结果类型或数量异常")
             for row in data["result"]:
                 name = row["metric"]["signal"]
-                if name not in {"min_up", "requests", "errors", "mean_seconds"}:
+                if name not in SIGNALS:
                     raise SourceError("指标信号无效")
                 if row["value"][0] != end_ms / 1000:
                     raise SourceError("指标计算时间与查询窗口不符")
@@ -238,11 +259,9 @@ def read_view(kind, profile, labels, start, end):
                 if not math.isfinite(number) or number < 0:
                     raise SourceError("指标样本数值无效")
                 view["samples"].append({"signal": name, "value": number})
-            view["missingSignals"] = sorted({"min_up", "requests", "errors", "mean_seconds"} -
-                                            {row["signal"] for row in view["samples"]})
         else:
             reply = get_json(profile[kind], "/loki/api/v1/query_range", {
-                "query": query, "start": start_ms * 1000000 + 1, "end": end_ms * 1000000 + 1,
+                "query": view["query"], "start": start_ms * 1000000 + 1, "end": end_ms * 1000000 + 1,
                 "direction": "backward", "limit": LOG_LIMIT + 1})
             data = reply["data"]
             if data["resultType"] != "streams" or not isinstance(data["result"], list):
@@ -258,12 +277,8 @@ def read_view(kind, profile, labels, start, end):
                     if not (start_ms * 1000000 < ns <= end_ms * 1000000) or not isinstance(line, str):
                         raise SourceError("日志时间或内容无效")
                     entries.append((ns, line))
-            view["truncated"] = len(entries) > LOG_LIMIT
-            for ns, line in sorted(entries, key=lambda r: r[0], reverse=True)[:LOG_LIMIT]:
-                view["samples"].append({"timestampNs": str(ns), **safe_log(line)})
-        partial = view["truncated"] or bool(reply.get("warnings"))
-        partial = partial or (bool(view["samples"]) and bool(view.get("missingSignals")))
-        view.update(status="ok" if view["samples"] else "empty", completeness="partial" if partial else "complete")
+            set_log_samples(view, entries)
+        finish_view(view, bool(reply.get("warnings")))
     except (SourceError, KeyError, IndexError, TypeError, ValueError) as exc:
         view.update(status="error", completeness="partial", samples=[],
                     error=str(exc) if isinstance(exc, SourceError) else "采样数据结构无效")
@@ -281,11 +296,8 @@ def observe(profile, body):
         abort(400, "采样窗口须大于零且不超过 24 小时")
     sampled_at = timestamp()
     effective_end = min(end, datetime.fromisoformat(sampled_at))
-    pending = effective_end < end
     requested = {"start": start.isoformat(timespec="milliseconds"), "end": end.isoformat(timespec="milliseconds")}
-    effective = None
     if start < effective_end:
-        effective = {"start": requested["start"], "end": effective_end.isoformat(timespec="milliseconds")}
         with ThreadPoolExecutor(max_workers=2) as executor:
             jobs = [executor.submit(read_view, kind, profile, labels, start, effective_end) for kind in (PROM, LOKI)]
             metrics, logs = [job.result() for job in jobs]
@@ -295,6 +307,13 @@ def observe(profile, body):
         views = {key: {"source": kind, "query": None, "windowStart": None, "windowEnd": None, "collectedAt": None,
                        "status": "pending", "samples": [], "truncated": False, "completeness": "partial"}
                  for key, kind in (("metrics", PROM), ("logs", LOKI))}
+    return freeze_observations(uuid4().hex, sampled_at, profile["id"], labels, requested, views)
+
+
+def freeze_observations(snapshot_id, sampled_at, source_id, labels, requested, views):
+    start, end = views["metrics"]["windowStart"], views["metrics"]["windowEnd"]
+    effective = {"start": start, "end": end} if end else None
+    pending = end != requested["end"]
     for view in views.values():
         view["windowPending"] = pending
         if pending:
@@ -304,11 +323,9 @@ def observe(profile, body):
     else:
         state = "complete" if all(v["status"] == "ok" and v["completeness"] == "complete"
                                   for v in views.values()) else "partial"
-    return {"snapshotId": uuid4().hex, "sampledAt": sampled_at, "service": body["service"],
-            **({"team": labels["team"]} if "team" in labels else {}),
-            "environment": body["environment"], "sourceId": profile["id"], "requestedRange": requested,
-            "effectiveRange": effective, "windowStart": views["metrics"]["windowStart"],
-            "windowEnd": views["metrics"]["windowEnd"], "completeness": state, "observations": views,
+    return {"snapshotId": snapshot_id, "sampledAt": sampled_at, **labels, "sourceId": source_id,
+            "requestedRange": requested, "effectiveRange": effective, "windowStart": start,
+            "windowEnd": end, "completeness": state, "observations": views,
             "limitation": "申请窗口含未来时段，只能分析采样时已发生的部分。" if pending else None,
             "evidence": [{"source": v["source"], "detail": json.dumps(
                 {k: v[k] for k in ("status", "truncated", "samples", "error") if k in v},

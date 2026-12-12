@@ -2,6 +2,7 @@
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -14,7 +15,8 @@ import subprocess
 import time
 
 from investigator import (COMPACT_PROMPT_VERSION, DEFAULT_MODEL, ORIGINAL_PROMPT_VERSION, PROMPT_VERSION,
-                          TEAM_PROMPT_VERSION, diagnose, read_json)
+                          TEAM_PROMPT_VERSION, diagnose, freeze_checkout, read_json)
+from observability import LOKI, PROM, finish_view, freeze_observations, new_view, set_log_samples, target
 from werkzeug.exceptions import HTTPException
 
 
@@ -38,41 +40,35 @@ def digest(data):
 
 def frozen(case):
     snap = digest(case["id"])[:32]
-    seed = {"snapshotId": snap, "sampledAt": END}
     if "checkout" in case:
         fixture = case["checkout"]
         event = {"at": END, "event": fixture["event"], "status": 503, "id": digest(snap)[:32]} if fixture["event"] else None
-        checkout = {**seed, "requests": fixture["requests"], "errors": fixture["errors"], "latestError": event}
-        evidence = [{"source": "checkout:/metrics", "detail": f"{END} 最近 {fixture['requests']} 次请求，5xx 共 {fixture['errors']} 次。"}]
-        if event:
-            evidence.append({"source": "checkout:/logs", "detail": f"{END} request={event['id']} status=503 event={event['event']}"})
-        return {**seed, "service": "checkout", "sourceId": "checkout-demo", "evidence": evidence}, checkout
+        return freeze_checkout({"service": "checkout", "snapshotId": snap, "sampledAt": END,
+                                "requests": fixture["requests"], "errors": fixture["errors"], "latestError": event})
 
-    pending = case.get("windowPending", False)
-    metrics = [{"signal": name, "value": value} for name, value in case["metrics"].items()]
-    logs = [{"at": START, "event": event, **({"duration_ms": 1700} if event == "slow_request" else {})}
-            for event in case["logs"]]
-    views = {}
-    for kind, source, samples in (("metrics", "prometheus", metrics), ("logs", "loki", logs)):
-        status = case.get(kind + "Status", "ok" if samples else "empty")
-        truncated = kind == "logs" and case.get("truncated", False)
-        views[kind] = {"source": source, "status": status, "windowStart": START, "windowEnd": END,
-                       "collectedAt": END, "samples": samples, "truncated": truncated, "windowPending": pending,
-                       "completeness": "partial" if status == "error" or truncated or pending else "complete"}
-        if status == "error":
-            views[kind]["error"] = "合成观测源请求失败"
-    statuses = {v["status"] for v in views.values()}
-    completeness = "partial"
-    if all(v["completeness"] == "complete" for v in views.values()):
-        completeness = {frozenset({"ok"}): "complete", frozenset({"empty"}): "empty"}.get(frozenset(statuses), "partial")
-    return {**seed, "service": case.get("service", "example-service"), "sourceId": "contract",
-            **({"team": case["team"]} if "team" in case else {}),
-            "environment": "local", "windowStart": START, "windowEnd": END, "completeness": completeness,
-            "requestedRange": {"start": START, "end": FUTURE if pending else END},
-            "effectiveRange": {"start": START, "end": END}, "observations": views,
-            "limitation": "申请窗口含未来时段，只能分析采样时已发生的部分。" if pending else None,
-            "evidence": [{"source": v["source"], "detail": canonical({k: v[k] for k in ("status", "truncated", "samples", "error") if k in v})}
-                         for v in views.values()]}, None
+    labels = target(case.get("service", "example-service"), "local",
+                    profile={"teamScoped": "team" in case}, team=case.get("team"))
+    start, end = datetime.fromisoformat(START), datetime.fromisoformat(END)
+    requested = {"start": START, "end": FUTURE if case.get("windowPending") else END}
+    views = {"metrics": new_view(PROM, labels, start, end), "logs": new_view(LOKI, labels, start, end)}
+    for kind, view in views.items():
+        view["collectedAt"] = END
+        if case.get(kind + "Status") == "error":
+            view.update(status="error", completeness="partial", error="合成观测源请求失败")
+            continue
+        if kind == "metrics":
+            view["samples"] = [{"signal": name, "value": float(value)} for name, value in case["metrics"].items()]
+        else:
+            end_ns = int(end.timestamp()) * 10**9
+            entries = []
+            for i, event in enumerate(case["logs"]):
+                line = {"event": event}
+                if event == "slow_request":
+                    line["duration_ms"] = 1700
+                entries.append((end_ns - i, canonical(line)))
+            set_log_samples(view, entries)
+        finish_view(view)
+    return freeze_observations(snap, END, "contract", labels, requested, views), None
 
 
 def estimate(model, usage):

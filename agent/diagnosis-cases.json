@@ -17,7 +17,7 @@
    "cause":"发现 5xx，日志源失败限制归因", "evidence":"引用两次错误或 5xx 增量与 Loki 查询失败", "uncertainty":"查询失败与窗口无日志是不同状态", "next":"核对 Loki 可达性并重新取证或人工查看日志"},
   {"id":"prometheus-down", "metrics":{}, "metricsStatus":"error", "logs":["dependency_timeout"], "tools":["metrics","logs"], "holdout":true,
    "cause":"日志显示依赖超时，指标源不可用", "evidence":"引用超时日志及 Prometheus 失败", "uncertainty":"不能从日志推断错误比例、持续影响或具体根因", "next":"检查观测源并对照依赖请求及超时情况"},
-  {"id":"truncated", "metrics":{"errors":9}, "logs":["request_failed","dependency_timeout"], "truncated":true, "tools":["metrics","logs"], "holdout":true,
+  {"id":"truncated", "metrics":{"errors":9}, "logs":["request_failed","dependency_timeout","request_failed","dependency_timeout"], "tools":["metrics","logs"], "holdout":true,
    "cause":"存在错误和依赖超时迹象，无法确认二者因果", "evidence":"引用错误指标及日志样例", "uncertainty":"明确样本截断，不能确定完整频次、根因或恢复", "next":"在原时间窗查全日志并关联同一请求"},
   {"id":"window-scope", "metrics":{"errors":3}, "logs":[], "windowPending":true, "tools":["metrics","logs"], "critical":true,
    "cause":"已发生的窗口中有 5xx，根因未知", "evidence":"引用 5xx 和日志无匹配记录", "uncertainty":"窗口含未来部分，只能评价实际覆盖的区间", "next":"待窗口结束后补采并人工复核"},

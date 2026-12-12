@@ -15,11 +15,10 @@ import {
   alertsPage,
   usersPage,
   tasksPage,
-  detail,
-  taskDetail,
   taskRows,
   improvementsPage,
 } from "./views.js";
+import { detail, taskDetail } from "./incident-views.js";
 const root = document.querySelector("#app"),
   dialog = document.querySelector("#dialog");
 let me,
@@ -63,7 +62,7 @@ function login() {
   root.innerHTML =
     '<div class="login"><section class="login-art">' +
     brand +
-    '<svg class="diagram" viewBox="0 0 320 135" aria-hidden="true"><g stroke="#557d70"><path d="M0 70h65l35-38h95l33 38h92M65 70l35 38h95l33-38M100 32v76m95-76v76"/></g><path stroke="#9ce8b6" stroke-width="3" d="M0 70h65l35-38h95l33 38h92"/><g fill="#a4eac1" stroke="#102f30" stroke-width="4"><circle cx="65" cy="70" r="7"/><circle cx="100" cy="32" r="7"/><circle cx="195" cy="32" r="7"/><circle cx="228" cy="70" r="7"/></g></svg><h2>故障诊断<br>与协作平台</h2></section><section class="login-pane"><form id="login">' +
+    '<svg class="diagram" viewBox="0 0 320 135" aria-hidden="true"><g stroke="#557d70"><path d="M0 70h65l35-38h95l33 38h92M65 70l35 38h95l33-38M100 32v76m95-76v76"/></g><path stroke="#9ce8b6" stroke-width="3" d="M0 70h65l35-38h95l33 38h92"/><g fill="#a4eac1" stroke="#102f30" stroke-width="4"><circle cx="65" cy="70" r="7"/><circle cx="100" cy="32" r="7"/><circle cx="195" cy="32" r="7"/><circle cx="228" cy="70" r="7"/></g></svg><div class="login-copy"><h2>AI 辅助故障诊断<br>与事件协作</h2><p>从告警到复盘，核对只读证据，人工确认恢复。</p></div></section><section class="login-pane"><form id="login">' +
     mode() +
     "<h1>登录运维控制台</h1>" +
     (demo
@@ -90,7 +89,7 @@ function shell(page) {
   root.innerHTML =
     '<div class="shell"><aside>' +
     brand +
-    '<nav aria-label="主导航">' +
+    '<button class="menu" aria-controls="main-nav" aria-expanded="false">菜单</button><nav id="main-nav" aria-label="主导航">' +
     Object.entries(pages)
       .filter(([key]) => (!["budget", "recovery"].includes(key) || me.role === "ADMIN") &&
         (!demo || !["teams", "collaboration"].includes(key)) && (!me.enrollmentRequired || key === "account"))
@@ -123,9 +122,10 @@ async function loadView(page, id, params) {
     managers: new Set(teams.filter(t => t.teamRole === "MANAGER").map(t => t.id)),
     teamNames: new Map(teams.map(t => [t.id, t.name])) };
   const scoped = (path, team = activeTeam) => team ? path + "?teamId=" + team : path;
+  const query = params.size ? "?" + params : "";
   if (page === "account") return { ...state, me };
-  if (page === "notifications") return { ...state, notifications: await request("/notifications" + (params.size ? "?" + params : "")) };
-  if (page === "budget") return { ...state, budget: await request("/budget") };
+  if (page === "notifications") return { ...state, notifications: await request("/notifications" + query) };
+  if (page === "budget") return { ...state, budget: await request("/budget" + query) };
   if (page === "recovery") return { ...state, recovery: await request("/recovery/status") };
   const list = async (name) =>
     request("/" + name + "/page?" + params.toString());
@@ -210,7 +210,7 @@ async function loadView(page, id, params) {
     }
     case "collaboration":
       return id ? { ...state, shared: await request("/collaborations/" + encodeURIComponent(id)) } :
-        { ...state, collaborations: await request("/collaborations") };
+        { ...state, collaborations: await request("/collaborations" + query) };
     default:
       throw Error("页面不存在");
   }
@@ -269,6 +269,18 @@ async function render() {
     page = me.enrollmentRequired ? "account" : raw || "overview",
     params = new URLSearchParams(query);
   shell(page);
+  const menu = root.querySelector(".menu");
+  const sidebar = root.querySelector("aside");
+  menu.onclick = () => menu.setAttribute("aria-expanded", menu.getAttribute("aria-expanded") !== "true");
+  sidebar.onkeydown = event => {
+    if (event.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
+      menu.setAttribute("aria-expanded", "false");
+      menu.focus();
+    }
+  };
+  sidebar.querySelector("nav").onclick = event => {
+    if (event.target.closest("a")) menu.setAttribute("aria-expanded", "false");
+  };
   const main = root.querySelector("main");
   try {
     if (!demo && !me.enrollmentRequired) {
@@ -276,18 +288,20 @@ async function render() {
       if (epoch !== version) return;
       teams = currentTeams;
       if (activeTeam && !teams.some(t => t.id === activeTeam)) activeTeam = null;
-      if (teams.length > 1 || activeTeam) {
+      if (!id && teams.length > 1 && ["overview", "tickets", "tasks", "services", "alerts", "users", "improvements"].includes(page)) {
         const bar = root.querySelector(".bar");
         bar.insertAdjacentHTML("beforeend", select("teamScope", "当前团队",
           [["", "全部可见团队"], ...teams.map(t => [t.id, t.name])], activeTeam ?? "").replace("<select required", "<select"));
         bar.querySelector("[name=teamScope]").onchange = (e) => {
           activeTeam = Number(e.target.value) || null;
-          if (["tickets", "tasks", "services", "alerts"].includes(page) && query) location.hash = raw;
+          if (query) location.hash = raw;
           else void render();
         };
       }
-      if (activeTeam && ["alerts", "tickets", "tasks", "improvements"].includes(page))
-        params.set("teamId", activeTeam);
+      if (["alerts", "tickets", "tasks", "improvements"].includes(page)) {
+        params.delete("teamId");
+        if (!id && activeTeam) params.set("teamId", activeTeam);
+      }
     }
     const fresh = await loadView(page, id, params);
     if (epoch !== version) return;
@@ -331,7 +345,7 @@ async function render() {
           if (value.trim()) query.set(key, value.trim());
         if (page === "tasks" && params.has("ticketId"))
           query.set("ticketId", params.get("ticketId"));
-        if (page === "tickets" && params.has("scope"))
+        if (["tickets", "tasks"].includes(page) && params.has("scope"))
           query.set("scope", params.get("scope"));
         location.hash = page + (query.size ? "?" + query : "");
       };
@@ -344,6 +358,7 @@ async function render() {
       '</p><button data-op="refresh">重新加载</button></div>';
   }
 }
+const inputLimits = { title: 200, source: 100, externalId: 200, name: 100, description: 500, resource: 200, username: 64, slug: 64 };
 const input = (key, name, type = "text", value = "") =>
   "<label>" +
   name +
@@ -353,8 +368,8 @@ const input = (key, name, type = "text", value = "") =>
   type +
   '"' + (type === "datetime-local" ? ' step="0.001"' : "") + ' value="' +
   esc(value) +
-  '" maxlength="250"></label>';
-const area = (key, name, maxLength = 3000) =>
+  '" maxlength="' + (inputLimits[key] ?? 250) + '"></label>';
+const area = (key, name, maxLength = 2000) =>
   "<label>" +
   name +
   '<textarea required name="' +
@@ -401,6 +416,13 @@ function form(title, fields, send, review) {
     "</h2>" +
     fields +
     '<p class="error" role="alert"></p><div class="actions"><button type="button" data-cancel>取消</button><button class="primary">确认</button></div></form>';
+  for (const field of dialog.querySelectorAll("textarea[maxlength]")) {
+    const remaining = document.createElement("small");
+    remaining.className = "muted";
+    field.closest("label").after(remaining);
+    field.oninput = () => remaining.textContent = "还可输入 " + (field.maxLength - field.value.length) + " 字";
+    field.oninput();
+  }
   dialog.showModal();
   dialog.querySelector("[data-cancel]").onclick = () => dialog.close();
   dialog.querySelector("form").onsubmit = async (e) => {
@@ -467,6 +489,10 @@ root.onclick = async (e) => {
     const fresh = await request("/me");
     if (started === session) me = fresh;
   } })) return;
+  if (demo && ["serviceEdit", "maintenance", "maintenanceEnd", "userStatus", "userPassword", "retention"].includes(op)) {
+    reportLate("模拟数据仅供体验故障处理流程。请在业务工作区管理服务配置、账号或历史记录。");
+    return;
+  }
   const actionEpoch = epoch;
   if (op === "export") {
     const id = ticket.id;
@@ -518,14 +544,14 @@ root.onclick = async (e) => {
     select(
       "serviceId",
       "关联服务",
-      data.services.map((s) => [s.id, s.name + (data.teamNames?.size > 1 ? " · " + data.teamNames.get(s.teamId) : "")]),
+      data.services.filter(s => s.active !== false).map((s) => [s.id, s.name + (data.teamNames?.size > 1 ? " · " + data.teamNames.get(s.teamId) : "")]),
       chosen,
     );
   if (op === "newTicket" || op === "fromAlert") {
     if (!data.services) {
       const opening = epoch;
       try {
-        const services = await request("/services");
+        const services = await request(activeTeam ? "/services?teamId=" + activeTeam : "/services");
         if (opening !== epoch || dialog.open) return;
         data.services = services;
       } catch (err) {
@@ -533,17 +559,26 @@ root.onclick = async (e) => {
         return;
       }
     }
+    if (!data.services.some(s => s.active !== false)) {
+      reportLate("当前范围没有可用服务，请先在服务与资源中登记或启用服务。");
+      return;
+    }
     const a =
         op === "fromAlert"
           ? data.alerts.find((a) => String(a.id) === arg)
           : null,
       requestId = crypto.randomUUID();
+    if (a && data.services.find(s => s.id === a.serviceId)?.active === false) {
+      reportLate("关联服务已停用，无法从此告警创建工单。");
+      return;
+    }
     form(
       "创建工单",
       (a
         ? "<p>告警 #" +
           a.id +
           " · " +
+          (a.teamId ? esc(data.teamNames.get(a.teamId)) + " / " : "") +
           esc(data.services.find((s) => s.id === a.serviceId)?.name) +
           "</p>"
         : serviceSelect()) + input("title", "事件标题", "text", a?.title),
@@ -569,10 +604,10 @@ root.onclick = async (e) => {
               .map((u) => [u.id, u.username]),
           )
         : "";
-    const verification = arg === "VERIFY" && !demo ? select("verification", "恢复检测结果", [
+    const verification = arg === "VERIFY" ? select("verification", "恢复检测结果", [
       ["UNKNOWN", "未知，仍需核查"], ["PASSED", "通过，已有恢复依据"], ["FAILED", "失败，继续处理"]
     ]) : "";
-    const reviewFields = arg === "CLOSE" && !demo ? area("impact", "影响范围") +
+    const reviewFields = arg === "CLOSE" ? area("impact", "影响范围") +
       input("startedAt", "故障开始时间", "datetime-local") + input("endedAt", "恢复时间", "datetime-local") +
       area("cause", "原因或尚未确定的原因") + area("uncertainty", "不确定性与证据缺口") : "";
     form(
@@ -581,7 +616,7 @@ root.onclick = async (e) => {
         area(
           "note",
           { VERIFY: "恢复验证依据", CLOSE: "复盘记录", REASSIGN: "交接说明" }[arg] || "处理说明",
-          arg === "REASSIGN" ? 1800 : 3000,
+          arg === "REASSIGN" ? 1800 : 2000,
         ),
       async (f) => {
         const { impact, startedAt, endedAt, cause, uncertainty, ...values } = f;
@@ -674,7 +709,9 @@ root.onclick = async (e) => {
     const requestId = crypto.randomUUID();
     form(
       "发起只读调查",
-      "<p>服务 " + esc(preview.service) + " · 环境 " + esc(preview.environment) +
+      "<p>" + (currentTicket.teamId ? "团队 " + esc(data.teamNames.get(currentTicket.teamId)) + " · " : "") +
+        "服务 " + esc(preview.service) + " · 环境 " + esc(preview.environment) +
+        (preview.sourceId ? " · 数据源 " + esc(preview.sourceId) : "") +
         " · " + esc(label(preview.mode)) + "</p>" +
         (preview.recentSnapshot
           ? "<p>本次读取近期快照，范围由样例服务当前保留的请求决定。</p>"

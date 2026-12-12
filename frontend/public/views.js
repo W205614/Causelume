@@ -32,19 +32,19 @@ export const brand =
   icon("brand") +
   "</span>Causelume</div>";
 export const pages = {
-  overview: "运维概览",
-  services: "服务与资源",
+  overview: "值班工作台",
   alerts: "告警中心",
   tickets: "事件与工单",
-  collaboration: "协作工单",
   tasks: "Agent 调查",
+  collaboration: "协作工单",
   improvements: "我的改进事项",
-  users: "用户管理",
-  teams: "团队管理",
-  account: "账户安全",
   notifications: "通知中心",
+  services: "服务与资源",
+  teams: "团队管理",
+  users: "用户管理",
   budget: "模型预算",
   recovery: "备份与恢复",
+  account: "账户安全",
 };
 const labels = {
   OPEN: "待分派",
@@ -65,6 +65,25 @@ const labels = {
   VERIFY: "验证恢复",
   CLOSE: "关闭并复盘",
   NOTE: "添加记录",
+  PRIORITY: "调整优先级",
+  REOPEN: "重新打开",
+  ALERT_FIRING: "监控告警",
+  ALERT_RESOLVED: "监控已恢复",
+  MEMBER_HANDOVER: "成员交接",
+  COLLAB_NOTE: "协作留言",
+  ADD_ITEM: "新增改进事项",
+  UPDATE_ITEM: "更新改进事项",
+  ASSIGN_ITEM: "交接改进事项",
+  PASSED: "通过",
+  UNKNOWN: "尚未确认",
+  FIRING: "发生中",
+  RESOLVED: "已恢复",
+  HELPFUL: "有帮助",
+  PARTIAL: "部分正确",
+  UNHELPFUL: "无帮助",
+  complete: "证据完整",
+  partial: "证据不完整",
+  empty: "无样本",
   CREATE: "创建",
   ADMIN: "管理员",
   OPERATOR: "运维人员",
@@ -73,11 +92,11 @@ const labels = {
   QUEUED: "排队中",
 };
 export const label = (v) => labels[v] ?? v;
-const pill = (v) =>
+export const pill = (v) =>
   '<span class="badge ' + esc(v) + '">' + esc(label(v)) + "</span>";
-const time = (v) =>
+export const time = (v) =>
   v ? esc(new Date(v).toLocaleString("zh-CN", { hour12: false })) : "—";
-const button = (op, name, primary = false) =>
+export const button = (op, name, primary = false) =>
   '<button data-op="' +
   op +
   '" class="' +
@@ -85,13 +104,13 @@ const button = (op, name, primary = false) =>
   '">' +
   name +
   "</button>";
-const header = (title, actions = "") =>
+export const header = (title, actions = "") =>
   '<div class="head"><h1>' +
   esc(title) +
   '</h1><div class="actions">' +
   actions +
   "</div></div>";
-const panel = (title, body, link = "") =>
+export const panel = (title, body, link = "") =>
   '<section class="panel"><div class="panel-head"><h2>' +
   esc(title) +
   "</h2>" +
@@ -112,7 +131,7 @@ function table(headers, rows) {
           cells
             .map(
               (c, i) =>
-                '<td class="' + (i === 1 ? "wrap" : "") + '">' + c + "</td>",
+                '<td data-field="' + esc(headers[i]) + '" class="' + (i === 1 ? "wrap" : "") + '">' + c + "</td>",
             )
             .join("") +
           "</tr>",
@@ -121,7 +140,12 @@ function table(headers, rows) {
     "</tbody></table></div>"
   );
 }
-function ticketTable(tickets) {
+function namedService({ serviceName, name, teamId }, teamNames) {
+  const team = teamNames.get(teamId);
+  const service = serviceName ?? name;
+  return team && teamNames.size > 1 ? service + " · " + team : service;
+}
+function ticketTable(tickets, teamNames) {
   return table(
     ["工单", "关联服务", "状态"],
     tickets.map((t) => [
@@ -132,7 +156,7 @@ function ticketTable(tickets) {
         '">' +
         esc(t.title) +
         "</a></div>",
-      '<span class="resource">' + esc(t.serviceName) + "</span>",
+      '<span class="resource">' + esc(namedService(t, teamNames)) + "</span>",
       pill(t.status),
     ]),
   );
@@ -140,7 +164,7 @@ function ticketTable(tickets) {
 const workLabels = { mine: "我的待处理", unassigned: "待派工或交接", recovery: "待验证恢复" };
 const sourceLabels = { prometheus: "Prometheus", loki: "Loki", checkout: "checkout" };
 export const sourceLabel = (source) => sourceLabels[source] || source;
-const navLink = (page, title) =>
+export const navLink = (page, title) =>
   '<a href="#' + esc(page) + '">' + esc(title) + " →</a>";
 const metric = (num, title, href, key) =>
   '<a class="metric metric-' +
@@ -153,7 +177,21 @@ const metric = (num, title, href, key) =>
   "</span><strong>" +
   num +
   "</strong></a>";
-export function overview({ summary: s }) {
+function latestReport(task, teamNames) {
+  if (!task) return '<p class="empty">尚无调查报告。到已分派或处理中的工单发起只读调查。</p>';
+  const coverage = task.completeness ? label(task.completeness) : "";
+  const mode = task.modelExecution === "skipped_no_evidence" ? "无可用证据，已跳过模型" : label(task.mode);
+  return '<div class="report-body"><div class="task-meta"><strong>' + esc(namedService(task, teamNames)) +
+    '</strong><time>' + time(task.finishedAt) + '</time></div><h3>' +
+    '<a href="#tasks/' + task.id + '">' + esc(task.ticketTitle) + '</a></h3>' +
+    (task.summary ? '<p>' + esc(task.summary) + '</p>' : "") +
+    '<footer><span>' + esc([mode, coverage].filter(Boolean).join(" · ")) + '</span>' +
+    navLink("tasks/" + task.id, "核对证据") + '</footer></div>';
+}
+function lifecycle(a) {
+  return a.lifecycleStatus ? pill(a.lifecycleStatus) : "已记录";
+}
+export function overview({ summary: s, teamNames }) {
   const counts = s.taskCounts;
   const states = ["PENDING", "RUNNING", "SUCCEEDED", "FAILED"];
   const total = states.reduce((sum, key) => sum + counts[key], 0);
@@ -194,52 +232,43 @@ export function overview({ summary: s }) {
         "<div><strong>" +
         esc(a.title) +
         "</strong><small>" +
-        esc(a.serviceName) +
-        " · " +
-        esc(a.source) +
-        "</small></div><time>" +
+        esc(namedService(a, teamNames)) +
+        " · " + esc(a.source) +
+        "</small></div>" + lifecycle(a) + "<time>" +
         time(a.occurredAt) +
         "</time></li>",
     )
     .join("");
+  const work = Object.entries(workLabels).map(([scope, title]) => {
+    const result = s.workItems[scope];
+    const items = result.items.map(t =>
+      '<li><span class="priority ' + esc(t.priority) + '">' + esc(t.priority) + '</span>' +
+      '<a href="#tickets/' + t.id + '">' + esc(t.title) + '</a>' +
+      '<small>' + esc(namedService(t, teamNames)) + '</small></li>').join("");
+    return '<section class="work-group"><h3>' + title + ' <strong>' + result.total + '</strong></h3>' +
+      '<a href="#tickets?scope=' + scope + '" aria-label="查看全部' + title + '">查看全部 →</a>' +
+      (items ? '<ul class="work-list">' + items + '</ul>' : '<p class="muted">暂无待办</p>') +
+      '</section>';
+  }).join("");
   return (
-    header("运维概览", button("newTicket", "＋ 创建工单", true)) +
-    '<div class="work-items">' +
-    (s.workItems ? Object.keys(workLabels).map(scope => {
-      const result = s.workItems[scope];
-      return panel(workLabels[scope] + " · " + result.total,
-        result.items.length ? '<ul class="work-list">' + result.items.map(t =>
-          '<li><a href="#tickets/' + t.id + '">' + esc(t.title) + '</a><span>' +
-          esc(t.priority) + ' · ' + esc(t.serviceName) + '</span></li>').join("") + '</ul>'
-          : '<p class="empty">暂无待办</p>',
-        navLink("tickets?scope=" + scope, "查看全部" + workLabels[scope]));
-    }).join("") : "") +
-    '</div>' +
+    header(pages.overview, button("newTicket", "＋ 创建工单", true)) +
     '<div class="metrics">' +
-    metric(s.openTickets, "未关闭工单", "tickets", "tickets") +
-    metric(s.criticalAlerts, "历史严重告警", "alerts?severity=CRITICAL", "alerts") +
-    metric(s.activeTasks, "待执行与运行中调查", "tasks", "tasks") +
-    metric(s.services, "监控服务", "services", "services") +
+    metric(s.openTickets, "未关闭工单", "tickets?scope=open", "tickets") +
+    metric(s.activeCriticalAlerts, "当前严重告警", "alerts?severity=CRITICAL&amp;lifecycle=FIRING", "alerts") +
+    metric(s.activeTasks, "排队与调查中", "tasks?scope=active", "tasks") +
+    metric(s.services, "已登记服务", "services", "services") +
     "</div>" +
-    '<div class="overview-columns">' +
-    panel(
-      "近期工单",
-      ticketTable(s.recentTickets),
-      navLink("tickets", "工单列表"),
-    ) +
-    panel(
-      "调查队列",
-      distribution + '<div class="queue">' + taskStates + "</div>",
-      navLink("tasks", "查看调查"),
-    ) +
-    "</div>" +
-    panel(
-      "近期告警",
-      alarms
-        ? '<ul class="alerts-feed">' + alarms + "</ul>"
-        : '<p class="empty">暂无告警</p>',
-      navLink("alerts", "告警中心"),
-    )
+    '<div class="dashboard"><div class="duty">' +
+    panel("优先处理", work, navLink("improvements", "查看改进事项")) +
+    panel("近期工单", ticketTable(s.recentTickets, teamNames), navLink("tickets", "工单列表")) +
+    '</div><div class="insights"><div class="latest-report">' +
+    panel("最新 Agent 调查", latestReport(s.latestTask, teamNames), icon("tasks")) +
+    '</div>' +
+    panel("调查队列", distribution + '<div class="queue">' + taskStates + "</div>",
+      navLink("tasks", "查看调查")) +
+    panel("近期告警", alarms ? '<ul class="alerts-feed">' + alarms + "</ul>" :
+      '<p class="empty">暂无告警</p>', navLink("alerts?severity=CRITICAL", "历史严重告警 · " + s.criticalAlerts)) +
+    "</div></div>"
   );
 }
 function selectFilter(key, title, choices, params) {
@@ -267,7 +296,8 @@ function selectFilter(key, title, choices, params) {
 }
 const enumOptions = (keys) => keys.map((k) => [k, label(k)]);
 function filters(group, data) {
-  const { services, users, params } = data;
+  const { services, users, params, teamNames } = data;
+  const scope = params.get("scope");
   const fields = [];
   if (group === "tickets")
     fields.push(
@@ -280,7 +310,7 @@ function filters(group, data) {
       selectFilter(
         "serviceId",
         "关联服务",
-        services.map((s) => [s.id, s.name]),
+        services.map((s) => [s.id, namedService(s, teamNames)]),
         params,
       ),
     );
@@ -289,11 +319,15 @@ function filters(group, data) {
       selectFilter(
         "status",
         "工单状态",
-        enumOptions(["OPEN", "ASSIGNED", "PROCESSING", "VERIFIED", "CLOSED"]),
+        enumOptions(scope === "mine" ? ["ASSIGNED", "PROCESSING", "VERIFIED"] :
+          scope === "recovery" ? ["OPEN", "ASSIGNED", "PROCESSING"] :
+          scope ? ["OPEN", "ASSIGNED", "PROCESSING", "VERIFIED"] :
+          ["OPEN", "ASSIGNED", "PROCESSING", "VERIFIED", "CLOSED"]),
         params,
       ),
     );
-    fields.push(
+    fields.push(selectFilter("priority", "优先级", enumOptions(["P1", "P2", "P3", "P4"]), params));
+    if (scope !== "mine") fields.push(
       selectFilter(
         "assigneeId",
         "处理人",
@@ -304,6 +338,7 @@ function filters(group, data) {
   }
   if (group === "alerts")
     fields.push(
+      selectFilter("lifecycle", "监控状态", enumOptions(["FIRING", "RESOLVED"]), params),
       selectFilter(
         "severity",
         "严重级别",
@@ -316,7 +351,7 @@ function filters(group, data) {
       selectFilter(
         "status",
         "任务状态",
-        enumOptions(["PENDING", "RUNNING", "SUCCEEDED", "FAILED"]),
+        enumOptions(scope === "active" ? ["PENDING", "RUNNING"] : ["PENDING", "RUNNING", "SUCCEEDED", "FAILED"]),
         params,
       ),
     );
@@ -324,7 +359,7 @@ function filters(group, data) {
     '<form class="filters" data-filter>' +
     fields.join("") +
     "<button>筛选</button>" +
-    navLink(group + (group === "tickets" && params.has("scope")
+    navLink(group + (["tickets", "tasks"].includes(group) && params.has("scope")
       ? "?scope=" + encodeURIComponent(params.get("scope")) : ""), "清除筛选") +
     "</form>"
   );
@@ -361,14 +396,14 @@ export function ticketsPage(data) {
       '">' +
       esc(t.title) +
       "</a></div>",
-    esc(t.serviceName),
+    esc(namedService(t, data.teamNames)),
     esc(t.priority),
     pill(t.status),
     esc(t.assigneeName || "待分派"),
     time(t.createdAt),
   ]);
   return (
-    header(workLabels[data.params.get("scope")] || pages.tickets,
+    header(data.params.get("scope") === "open" ? "未关闭工单" : workLabels[data.params.get("scope")] || pages.tickets,
       (data.params.has("scope") ? navLink("tickets", "全部工单") + " " : "") +
       button("newTicket", "＋ 创建工单", true)) +
     filters("tickets", data) +
@@ -459,10 +494,10 @@ export function alertsPage(data) {
   const rows = data.page.items.map((a) => [
     pill(a.severity),
     esc(a.title),
-    esc(a.serviceName),
+    esc(namedService(a, data.teamNames)),
     esc(a.source),
     time(a.occurredAt),
-    a.resolvedAt ? "已恢复 · " + time(a.resolvedAt) : a.fingerprint ? "发生中" : "已记录",
+    lifecycle(a) + (a.resolvedAt ? " · " + time(a.resolvedAt) : ""),
     a.ticketId
       ? navLink("tickets/" + a.ticketId, "#" + a.ticketId)
       : button("fromAlert:" + a.id, "创建工单"),
@@ -508,7 +543,7 @@ export const usersPage = ({ users, admin, audit }) =>
 export function taskRows(data) {
   const rows = data.page.items.map((t) => [
     '<div class="record"><small>' +
-      esc(t.serviceName) +
+      esc(namedService(t, data.teamNames)) +
       "</small>" +
       navLink("tasks/" + t.id, "调查 #" + t.id) +
       "</div>",
@@ -530,247 +565,9 @@ export function taskRows(data) {
 }
 export function tasksPage(data) {
   return (
-    header(pages.tasks, button("refresh", "刷新状态")) +
+    header(data.params.has("scope") ? "排队与调查中" : pages.tasks,
+      (data.params.has("scope") ? navLink("tasks", "全部调查") : "") + button("refresh", "刷新状态")) +
     filters("tasks", data) +
     panel("调查任务", '<div id="task-list">' + taskRows(data) + "</div>")
-  );
-}
-export function taskDetail(t, { tickets, admin, actorId }) {
-  const r = t.result,
-    mode = t.mode ? esc(label(t.mode)) : "待确认",
-    owner = tickets[0]?.assigneeId;
-  const summary =
-    '<div class="task-meta">' +
-    pill(t.status) +
-    "<span>" +
-    mode +
-    "</span>" +
-    navLink("tickets/" + t.ticketId, "工单 #" + t.ticketId) +
-    "<time>创建于 " +
-    time(t.createdAt) +
-    "</time></div>";
-  const events = [
-    ["开始", t.startedAt],
-    ["结束", t.finishedAt],
-  ]
-    .filter(([, date]) => date)
-    .map(([name, date]) => "<span>" + name + "　" + time(date) + "</span>")
-    .join("");
-  let evidence = "",
-    analysis = "";
-  if (r) {
-    const samples = (r.observations ? r.evidence.filter(e => !Object.values(r.observations)
-      .some(source => source.source === e.source)) : r.evidence)
-      .map(
-        (e) =>
-          '<li><span class="evidence-source">' +
-          esc(e.source) +
-          "</span><p>" +
-          esc(e.detail) +
-          "</p></li>",
-      )
-      .join("");
-    const sources = Object.values(r.observations || {}).map(source => {
-      const state = { ok: "有样本", empty: "无样本", error: "查询失败", pending: "等待窗口开始" }[source.status];
-      const details = source.source === "prometheus"
-        ? source.samples.map(sample => esc(({ min_up: "采集状态", requests: "请求增量", errors: "5xx 增量",
-          mean_seconds: "平均响应（秒）" })[sample.signal] || sample.signal) + " " + esc(sample.value)).join(" · ")
-        : source.samples.map(sample => [
-          time(Number(BigInt(sample.timestampNs) / 1000000n)), esc(sample.level), esc(sample.event),
-          sample.status ? "HTTP " + esc(sample.status) : "",
-          sample.duration_ms != null ? esc(sample.duration_ms) + " ms" : "",
-        ].filter(Boolean).join(" · ")).join("<br>");
-      return '<li><span class="evidence-source">' + esc(sourceLabel(source.source)) + '</span><strong>　' +
-        esc(state || source.status) + (source.truncated ? " · 采样截断" : "") +
-        (source.completeness === "partial" && !source.truncated && source.status === "ok" ? " · 证据不完整" : "") +
-        "</strong>" + (source.error ? "<p>" + esc(source.error) + "</p>" : "") +
-        (details ? "<p>" + details + "</p>" : "") + "</li>";
-    }).join("");
-    const snapshot = [
-      r.sampledAt ? "采样于 " + time(r.sampledAt) : "",
-      r.snapshotId ? "快照 " + esc(r.snapshotId) : "",
-    ]
-      .filter(Boolean)
-      .join("　");
-    const showRequested = r.requestedRange &&
-      (r.requestedRange.start !== r.effectiveRange?.start || r.requestedRange.end !== r.effectiveRange?.end);
-    const warning = {
-      partial: "证据不完整，请核对缺失的数据源和已截断的样本。",
-      empty: "本次查询未取得样本，请核对服务标签和时间范围。",
-    }[r.completeness];
-    evidence = panel(
-      "现场证据",
-      (snapshot ? '<div class="snapshot">' + snapshot + "</div>" : "") +
-      (t.sourceId === "checkout-demo" ? '<div class="snapshot">近期快照</div>' : "") +
-      (showRequested ? '<div class="snapshot">请求范围 ' + time(r.requestedRange.start) + ' — ' + time(r.requestedRange.end) + '</div>' : "") +
-      (r.windowStart ? '<div class="snapshot">' + (showRequested ? "实际查询范围 " : "查询范围 ") +
-        time(r.windowStart) + ' — ' + time(r.windowEnd) + '</div>' : "") +
-      (warning ? '<p class="retry">' + warning + '</p>' : "") +
-        '<ol class="evidence">' +
-        (sources + samples || "<li>未取得证据</li>") +
-        "</ol>",
-    );
-    analysis = panel(
-      {
-        offline: "离线规则推断",
-        holmes: "HolmesGPT 模型推断",
-        模拟数据: "模拟诊断分析",
-      }[t.mode] || "诊断分析",
-      '<div class="analysis"><section><h3>可能原因</h3><p>' +
-        esc(r.possibleCause) +
-        "</p></section><section><h3>不确定性</h3><p>" +
-        esc(r.uncertainty) +
-        "</p></section><section><h3>处理建议（待人工确认）</h3><p>" +
-        esc(r.recommendation) +
-        "</p></section></div>",
-    );
-  }
-  const error = t.error
-    ? '<div class="retry error"><strong>' +
-      esc(t.errorCode || "调查失败") +
-      "</strong><p>" +
-      esc(t.error) +
-      "</p></div>"
-    : "";
-  const pending = ["PENDING", "RUNNING"].includes(t.status)
-    ? '<p class="progress">正在等待调查结果，每 5 秒更新一次。</p>'
-    : "";
-  const feedback = t.feedback
-    ? "<p>" + esc(t.feedback) + "</p>"
-    : '<p class="muted">暂无人工反馈</p>';
-  const canComment =
-    !t.feedback &&
-    ["SUCCEEDED", "FAILED"].includes(t.status) &&
-    (admin || actorId === owner);
-  return (
-    navLink("tasks", "返回任务列表") +
-    header("调查 #" + t.id, button("refresh", "刷新状态")) +
-    summary +
-    (events ? '<div class="stage-times">' + events + "</div>" : "") +
-    error +
-    (r?.limitation ? '<p class="retry">' + esc(r.limitation) + '</p>' : "") +
-    (r?.modelExecution ? '<p class="snapshot">模型执行：' + esc({
-      called: "已调用", offline: "离线模式，未调用", skipped_no_evidence: "无可用证据，已跳过",
-    }[r.modelExecution] || r.modelExecution) + '</p>' : "") +
-    (r?.usage && (!r.modelExecution || r.modelExecution === "called") ?
-      '<div class="snapshot">模型 ' + esc(r.usage.model || "未调用") + ' · 模板 ' + esc(r.usage.promptVersion || "未知") +
-      ' · 输入 token ' + esc(r.usage.inputTokens ?? "未知") + ' · 输出 token ' + esc(r.usage.outputTokens ?? "未知") +
-      ' · 估算 ' + esc(r.usage.estimatedCostUsd == null ? "未知" : "$" + r.usage.estimatedCostUsd) +
-      (t.modelBilling ? ' · 实际 ' + esc(t.modelBilling.state === "SETTLED" ? "$" + t.modelBilling.actualUsd : "待供应商核对") : "") + '</div>' : "") +
-    pending +
-    (r ? '<div class="investigation">' + evidence + analysis + "</div>" : "") +
-    panel(
-      "人工反馈",
-      '<div class="pad">' + feedback + "</div>",
-      canComment ? button("feedback", "填写反馈") : "",
-    )
-  );
-}
-export function detail(
-  t,
-  { users, services, tasks, admin, managesTicket, actorId, relatedTotal, params, invites },
-) {
-  const next = {
-    OPEN: "ASSIGN",
-    ASSIGNED: "START",
-    PROCESSING: "VERIFY",
-    VERIFIED: "CLOSE",
-  }[t.status];
-  const canAdvance = managesTicket || admin || (next !== "ASSIGN" && actorId === t.assigneeId);
-  let actions =
-    next && canAdvance ? button("action:" + next, label(next), true) : "";
-  if ((admin || managesTicket) && t.status === "ASSIGNED")
-    actions += button("action:ASSIGN", "改派");
-  if ((admin || managesTicket) && ["PROCESSING", "VERIFIED"].includes(t.status))
-    actions += button("action:REASSIGN", "转派工单");
-  if (next) actions += button("action:NOTE", "添加记录");
-  if (invites && next) {
-    actions += button("collabNote", "添加协作留言");
-    if (actorId === t.assigneeId) actions += button("invite", "邀请跨团队协作");
-  }
-  if (admin || actorId === t.assigneeId) {
-    if (t.status !== "CLOSED") actions += button("priority", "优先级");
-    actions += button("improvement", "改进事项");
-    if (t.status === "CLOSED") actions += button("reopen", "重新打开");
-    actions += button("export", "导出复盘");
-  }
-  const related = tasks.filter((task) => task.ticketId === t.id);
-  if (
-    ["ASSIGNED", "PROCESSING"].includes(t.status) &&
-    (admin || actorId === t.assigneeId) &&
-    !related.some((task) =>
-      ["QUEUED", "PENDING", "RUNNING"].includes(task.status),
-    )
-  )
-    actions += button("investigate", "发起调查");
-  const assignee = users.find((u) => u.id === t.assigneeId);
-  const about =
-    '<div class="pad"><p>' +
-    pill(t.status) +
-    "　" +
-    esc(services.find((s) => s.id === t.serviceId)?.name) +
-    "</p><p>处理人　" +
-    esc(assignee?.username || "待分派") + (assignee?.active === false ? "（已停用）" : "") +
-    "</p><p>创建时间　" +
-    time(t.createdAt) +
-    "</p>" +
-    (t.runbook ? '<p><a href="' + esc(t.runbook) + '" target="_blank" rel="noopener noreferrer">打开运行手册</a></p>' : "") +
-    (t.review ? "<p>" + (t.status === "CLOSED" ? "复盘" : "上次关闭复盘") + "　" + esc(t.review) + "</p>" : "") +
-    "</div>";
-  const timeline =
-    '<ol class="timeline">' +
-    t.timeline
-      .map(
-        (e) =>
-          "<li><strong>" +
-          esc(label(e.action)) +
-          "</strong>　" +
-          esc(e.actor) +
-          "<p>" +
-          esc(e.note) +
-          "</p><time>" +
-          time(e.createdAt) +
-          "</time></li>",
-      )
-      .join("") +
-    "</ol>";
-  return (
-    navLink("tickets", "返回工单列表") +
-    header("#" + t.id + "　" + t.title, actions) +
-    '<div class="ticket-layout">' +
-    panel("处理时间线", '<div class="pad">' + timeline +
-      (t.timelineTotal > 50 ? '<p><a href="#tickets/' + t.id + '?timelinePage=' +
-        (Math.min(Math.ceil(t.timelineTotal / 50), Number(params?.get("timelinePage") || 1) + 1)) + '">更早处理记录</a> · <a href="#tickets/' + t.id + '">最新记录</a></p>' : "") + "</div>") +
-    '<div class="ticket-aside">' +
-    (invites?.length ? panel("跨团队协作者", '<div class="pad">' + invites.map(invite =>
-      '<p>' + esc(invite.username) + ' ' + button("inviteRevoke:" + invite.id, "撤销邀请") + '</p>').join("") + '</div>') : "") +
-    panel("工单信息", about + '<div class="pad">优先级 ' + esc(t.priority || "P3") + ' · 恢复验证 ' + esc(t.verification || "尚未记录") + '</div>') +
-    (t.impact ? panel(t.status === "CLOSED" ? "结构化复盘" : "上次结构化复盘", '<div class="pad"><p>影响范围 ' + esc(t.impact) + '</p><p>发生 ' + time(t.incidentStartedAt) +
-      ' · 恢复 ' + time(t.incidentEndedAt) + '</p><h3>原因</h3><p>' + esc(t.cause) + '</p><h3>不确定性</h3><p>' + esc(t.uncertainty) + '</p></div>') : "") +
-    panel("改进事项", '<div class="pad">' + (t.improvements || []).map(item => '<p id="improvement-' + item.id + '" tabindex="-1">' + esc(item.title) + ' · ' + (item.status === "DONE" ? "已完成" : "待完成") + ' · 负责人 ' + esc(users.find(user => user.id === item.ownerId)?.username || item.ownerId || "待交接") + ' · 截止 ' + esc(item.dueDate) +
-      (item.status !== "DONE" && (admin || managesTicket || actorId === t.assigneeId) && invites ? button("improvementAssign:" + item.id, "交接") : "") +
-      (item.status !== "DONE" && (admin || actorId === t.assigneeId || actorId === item.ownerId) ? button("improvementDone:" + item.id, "标记完成") : "") + '</p>').join("") + '</div>') +
-    panel(
-      "关联调查",
-      '<div class="pad stack">' +
-        (related
-          .map(
-            (task) =>
-              "<div>" +
-              navLink("tasks/" + task.id, "调查 #" + task.id) +
-              "　" +
-              pill(task.status) +
-              "</div>",
-          )
-          .join("") || "暂无调查任务") +
-        (relatedTotal > related.length
-          ? navLink(
-              "tasks?ticketId=" + t.id,
-              "查看全部 " + relatedTotal + " 项",
-            )
-          : "") +
-        "</div>",
-    ) +
-    "</div></div>"
   );
 }

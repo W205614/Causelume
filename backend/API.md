@@ -69,7 +69,7 @@ Web 页面和 `/api` 同源。带请求体的 POST 使用 `application/json`。�
 | GET /api/services/{id}/metrics 或 /logs | 按团队权限读取 Checkout 示例证据。服务停用时返回 409，未绑定 Checkout 示例源时返回 422，可改用调查结果查看证据 |
 | POST /api/tasks | `ticketId`、`requestId`（UUID）。已分派或处理中的工单由负责人或平台管理员发起，创建时返回 `PENDING`。后台任务保存本次数据源、服务标签、环境、适用团队标识和窗口 |
 | GET /api/tasks 或 /api/tasks?ticketId={id} | 读取授权范围内的近期任务摘要。完整结果使用 `GET /api/tasks/{id}` |
-| POST /api/tasks/{id}/feedback | 已结束任务由平台管理员或工单负责人提交一次 `feedback`。冲突返回 409 |
+| POST /api/tasks/{id}/feedback | 已结束任务由平台管理员或工单负责人提交一次 `feedback`（最多 2000 字符），可附 `rating`（`HELPFUL`、`PARTIAL` 或 `UNHELPFUL`）。详情将评级返回为 `feedbackRating`。冲突返回 409 |
 
 同一工单只能有一个等待中或运行中的任务。请求标识归属发起账号，重投时返回原任务。每次调查经 PENDING → RUNNING → SUCCEEDED 或 FAILED；失败留存原因。单实例工作者在事务外调用 Python，重启后接续 PENDING、标记遗留 RUNNING 为 FAILED，避免重复调用模型。
 
@@ -77,7 +77,9 @@ Web 页面和 `/api` 同源。带请求体的 POST 使用 `application/json`。�
 
 Java 将服务器端 AGENT_TOKEN 作为 Bearer 凭据，向 AGENT_URL 的 /investigate 发送字符串 taskId、服务名称 service。连接限时 3 秒，单次响应限时 95 秒。成功返回必须匹配 taskId，含 mode(offline/holmes)、非空 evidence（每项包括 source、detail）、possibleCause、uncertainty、recommendation。Java 校验后存储。422、504、服务不可达及无效数据会留下失败记录。反馈及任务创建记录于操作审计。DEMO_URL 的 /logs、/metrics 使用独立 EVIDENCE_TOKEN，只读代理的响应限时 5 秒。
 
-平台管理员读取已入账的任务时，`GET /api/tasks/{id}` 另返回 `modelBilling`，包含 `state` 和 `actualUsd`。`GET /api/budget` 返回 `usageDateUtc` 和按模型聚合的 `usageByModel`。各组含调查、调用、跳过和调用未知数量，以及输入/输出 token、估算费用和实际核对金额。每项金额或用量都有对应的已记录数量，整组缺失时该项总量为 `null`。已有的预留列表和人工核对接口继续可用。
+平台管理员读取已入账的任务时，`GET /api/tasks/{id}` 另返回 `modelBilling`，包含 `state` 和 `actualUsd`。`GET /api/budget` 返回 `usageDateUtc` 和按模型聚合的 `usageByModel`。各组含调查、调用、跳过和调用未知数量，以及输入/输出 token、估算费用和实际核对金额。每项金额或用量都有对应的已记录数量，整组缺失时该项总量为 `null`。
+
+仅平台管理员可读取预算及核对费用。`GET /api/budget` 的 `reservations` 按任务编号倒序返回历日预留，每页最多 100 条。传 `state=UNKNOWN` 只查待核对项。翻页时保留筛选条件，将 `nextCursor` 作为下一次请求的 `afterId`（正整数），直到 `nextCursor` 为 `null`。筛选和翻页不影响当日聚合。向 `POST /api/budget/{taskId}/reconcile` 提交实际费用 `actualCostUsd` 和核对依据 `reason`，仅允许核对 `UNKNOWN` 记录。
 
 ## 分页和概览
 
@@ -87,11 +89,14 @@ Java 将服务器端 AGENT_TOKEN 作为 Bearer 凭据，向 AGENT_URL 的 /inves
 
 | 列表 | 可选筛选 | 行内容 |
 |---|---|---|
-| tickets/page | teamId、serviceId、assigneeId、status、priority、q、scope | 工单与当前负责人、服务名。`q` 匹配标题、复盘、影响、原因、不确定性或完整编号（允许 `#` 前缀） |
-| alerts/page | teamId、serviceId、severity | 告警、服务名及关联 `ticketId`，未建单时为 `null` |
-| tasks/page | teamId、ticketId、serviceId、status | 状态、工单标题、服务名、起止时间、错误代码、最多 240 字的摘要。旧记录可能没有摘要 |
+| tickets/page | teamId、serviceId、assigneeId、status、priority、q、scope | 工单与当前负责人、服务名、团队编号。`scope=open` 返回全部未关闭工单。`q` 匹配标题、复盘、影响、原因、不确定性或完整编号（允许 `#` 前缀） |
+| alerts/page | teamId、serviceId、severity、lifecycle | 告警、服务名、团队编号及关联 `ticketId`，未建单时为 `null`。`lifecycle` 可选 `FIRING` 或 `RESOLVED`，指定时只查有对应监控状态的告警 |
+| tasks/page | teamId、ticketId、serviceId、status、scope | 状态、工单标题、服务名、团队编号、起止时间、错误代码、最多 240 字的摘要。旧记录可能没有摘要。`scope=active` 查询 `PENDING` 和 `RUNNING` 任务 |
 
-`GET /api/tasks/{id}` 向主责方返回调查分析、观测证据及反馈，向受邀者返回所共享结果的分析与证据。`GET /api/overview` 在同一个授权团队范围内统计 `openTickets`、`criticalAlerts`、`activeTasks`、`services`、`alertCounts`、`taskCounts`，并返回最近 5 条工单和告警。`activeTasks` 包含 `PENDING` 与 `RUNNING`。
+`GET /api/tasks/{id}` 向主责方返回调查分析、观测证据及反馈，向受邀者返回所共享结果的分析与证据。`GET /api/overview` 在同一个授权团队范围内统计 `openTickets`、`criticalAlerts`、`activeCriticalAlerts`、`activeTasks`、`services`、`alertCounts`、`taskCounts`，并返回最近 5 条工单和告警。
+
+- `criticalAlerts` 包含历史严重告警，`activeCriticalAlerts` 仅统计 `CRITICAL` 且状态为 `FIRING` 的告警。`activeTasks` 包含 `PENDING` 与 `RUNNING`。
+- `latestTask` 为按结束时间和编号倒序取出的最近一次成功调查，无结果时为 `null`。除调查列表摘要字段外，还带有证据完整性 `completeness` 和模型执行状态 `modelExecution`，未记录时分别为 `null`。完整证据需读取调查详情。
 
 - `GET /api/overview` 同时返回 `workItems`，包含 `mine`、`unassigned`、`recovery` 三组分页摘要。每组最多 5 条，按优先级、创建时间、编号排序。个人待办包含待关闭的已验证工单。待派工或交接包含尚未分派的工单及负责人已停用的未关闭工单。普通成员的恢复待办仅包含自己负责的工单，团队管理员还可查看本队待验证工单。用 `GET /api/tickets/page?scope=…` 查看完整分页。
 - `GET /api/improvements/page` 返回当前账号在授权范围内负责的改进项，按截止日期排序，`status` 默认为 `OPEN`，可切换 `DONE`。待交接项在原工单详情中读取，由负责人、本队管理员或平台管理员通过 `POST /api/tickets/{id}/improvements/{item}/assign` 提交 `ownerId` 重派给本队启用成员。

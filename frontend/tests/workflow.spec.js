@@ -20,6 +20,9 @@ const ticket = {
   timeline: [],
 };
 const alert = { id: 11, title: "超时告警", serviceId: 4, severity: "WARNING" };
+const blankWork = { total: 0, items: [] };
+const overview = { workItems: { mine: blankWork, unassigned: blankWork, recovery: blankWork },
+  activeCriticalAlerts: 0, latestTask: null };
 const pending = { id: 5, ticketId: 7, status: "PENDING" };
 
 test("严格生产 CSP 下概览按真实队列数量显示比例", async ({ page }) => {
@@ -34,7 +37,7 @@ test("严格生产 CSP 下概览按真实队列数量显示比例", async ({ pag
     await route.fulfill({ response, headers: { ...response.headers(), "Content-Security-Policy": policy } });
   });
   await serve(page, path => path === "/overview" ? { body: {
-    openTickets: 0, criticalAlerts: 0, activeTasks: 4, services: 1, recentTickets: [], recentAlerts: [],
+    ...overview, openTickets: 0, criticalAlerts: 0, activeTasks: 4, services: 1, recentTickets: [], recentAlerts: [],
     taskCounts: { PENDING: 3, RUNNING: 1, FAILED: 0, SUCCEEDED: 0 }
   } } : undefined);
   await page.goto("/index.html#overview");
@@ -148,14 +151,15 @@ test("关闭工单仅负责人显示导出与重开，禁止调整优先级", as
   });
   await page.goto("/#tickets/7");
   await expect(page.getByRole("heading", { name: new RegExp(ticket.title) })).toBeVisible();
-  await expect(button(page, "导出复盘")).toHaveCount(0);
-  await expect(button(page, "重新打开")).toHaveCount(0);
+  await expect(page.locator("[data-op=export]")).toHaveCount(0);
+  await expect(page.locator("[data-op=reopen]")).toHaveCount(0);
   await expect(button(page, "标记完成")).toBeVisible();
   assigneeId = 12;
   await page.reload();
+  await page.getByText("更多操作", { exact: true }).click();
   await expect(button(page, "导出复盘")).toBeVisible();
   await expect(button(page, "重新打开")).toBeVisible();
-  await expect(button(page, "优先级")).toHaveCount(0);
+  await expect(page.locator("[data-op=priority]")).toHaveCount(0);
 });
 test("导出复盘以 JSON POST 下载服务端 Markdown", async ({ page }) => {
   await serve(page);
@@ -174,6 +178,7 @@ test("导出复盘以 JSON POST 下载服务端 Markdown", async ({ page }) => {
     await route.fulfill({ status: 200, contentType: "text/markdown;charset=UTF-8", body: content });
   });
   await page.goto("/#tickets/7");
+  await page.getByText("更多操作", { exact: true }).click();
   await button(page, "导出复盘").click();
   await expect(page.getByRole("status")).toContainText("需要工单负责人权限");
   expect(downloads).toHaveLength(0);
@@ -210,7 +215,7 @@ async function serve(page, respond) {
       "/tasks": [pending],
       "/audit": [],
       "/overview": {
-        openTickets: 1,
+        ...overview, openTickets: 1,
         criticalAlerts: 0,
         activeTasks: 1,
         services: 1,
@@ -275,7 +280,7 @@ for (const interrupt of ["取消", "离开页面"]) {
     await heading(page, "服务与资源").waitFor();
     await page
       .getByRole("navigation")
-      .getByRole("link", { name: "运维概览" })
+      .getByRole("link", { name: "值班工作台" })
       .click();
     await page.getByRole("button", { name: "创建工单" }).click();
     await page.getByLabel("事件标题").fill("旧工单");
@@ -433,4 +438,79 @@ test("任务列表使用摘要，详情自动刷新，离开页面后停止", as
   await page.clock.fastForward(16000);
   expect(detailReads).toBe(last);
   expect(listReads).toBe(1);
+});
+
+test("工作台按当前团队建单，两个同名服务不混用", async ({ page }) => {
+  const teams = [{ id: 1, name: "Alpha" }, { id: 2, name: "Beta" }];
+  const services = teams.map(t => ({ ...service, id: t.id, teamId: t.id }));
+  let created;
+  await serve(page, (path, body, params) => {
+    if (path === "/teams") return { body: teams };
+    if (path === "/services") return { body: services.filter(s =>
+      !params.has("teamId") || s.teamId === Number(params.get("teamId"))) };
+    if (path === "/tickets" && body) {
+      created = body;
+      return { body: ticket };
+    }
+    if (path === "/tickets/7") return { body: { ...ticket, teamId: 2, serviceId: 2 } };
+  });
+  await page.goto("/#overview");
+  await page.getByLabel("当前团队").selectOption("2");
+  await page.getByRole("button", { name: /创建工单/ }).click();
+  await expect(page.locator("dialog option")).toHaveText(["checkout · Beta"]);
+  await page.getByLabel("事件标题").fill("仅 Beta");
+  await button(page, "确认").click();
+  await expect(page).toHaveURL(/#tickets\/7$/);
+  expect(created.serviceId).toBe(2);
+  await expect(page.locator("main")).toContainText("Beta");
+  await expect(page.getByLabel("当前团队")).toHaveCount(0);
+  await page.goto("/#tickets");
+  await page.getByLabel("当前团队").selectOption("");
+  await expect(page.locator("main select[name=serviceId] option")).toHaveCount(3);
+  await expect(page.locator("main select[name=serviceId]")).toContainText("Alpha");
+  await expect(page.locator("main select[name=serviceId]")).toContainText("Beta");
+});
+
+test("待核对账本和协作邀请可继续浏览", async ({ page }) => {
+  await serve(page, (path, body, params) => {
+    if (path === "/budget") return { body: { mode: "holmes", nextCursor: 103,
+      reservations: params.get("state") === "UNKNOWN" && params.get("afterId") === "103"
+        ? [{ taskId: 2, state: "UNKNOWN", reservedUsd: 1 }] : [] } };
+    if (path === "/collaborations") return { body: params.get("afterId") === "11"
+      ? [{ id: 7, inviteId: 10, title: "上月工单", status: "OPEN" }]
+      : Array.from({ length: 100 }, (_, i) => ({ ...ticket, id: i + 20, inviteId: 110 - i })) };
+  });
+  await page.goto("/#budget");
+  await page.getByText("仅待核对").click();
+  await expect(heading(page, "待核对记录")).toBeVisible();
+  await page.getByText("更早记录").click();
+  await expect(page.getByText("调查 #2")).toBeVisible();
+  await page.goto("/#collaboration");
+  await page.getByText("更早邀请").click();
+  await expect(page.getByText(/上月工单/)).toBeVisible();
+});
+
+test("邀请协作者可以同时分享不同分页的调查", async ({ page }) => {
+  let shared;
+  await serve(page, (path, body, params) => {
+    if (path === "/tickets/7") return { body: { ...ticket, status: "PROCESSING", assigneeId: 1 } };
+    if (path === "/tasks/page" && params.get("status") === "SUCCEEDED") {
+      const current = Number(params.get("page"));
+      return { body: { total: 2, page: current, size: 1, items: [{ id: 3 - current, summary: "冻结证据" }] } };
+    }
+    if (path === "/tickets/7/invites" && body) {
+      shared = body;
+      return { body: { id: 5 } };
+    }
+  });
+  await page.goto("/#tickets/7");
+  await page.getByText("更多操作", { exact: true }).click();
+  await button(page, "邀请跨团队协作").click();
+  await page.getByLabel("协作账号").fill("peer");
+  await page.getByLabel(/调查 #2/).check();
+  await button(page, "更早调查").click();
+  await page.getByLabel(/调查 #1/).check();
+  await button(page, "确认").click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(shared).toEqual({ username: "peer", taskIds: [2, 1] });
 });

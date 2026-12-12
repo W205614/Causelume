@@ -9,10 +9,10 @@ test("演示控制台在桌面、平板、手机宽度下可导航和阅读", as
   await page.getByLabel("密码", { exact: true }).fill("demo");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   const views = [
-    [1440, "overview", "运维概览", "overview"],
+    [1440, "overview", "值班工作台", "overview"],
     [1440, "tickets/1", "结算接口持续返回 503", "ticket-timeline"],
     [1440, "tasks/1", "调查 #1", "investigation"],
-    [900, "overview", "运维概览", null],
+    [900, "overview", "值班工作台", null],
     [390, "tasks/1", "调查 #1", "investigation-mobile"],
   ];
   for (const [width, path, title, image] of views) {

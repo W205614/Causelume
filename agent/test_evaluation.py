@@ -3,15 +3,60 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from flask import Flask, request
 
 import evaluate
 from investigator import DEFAULT_MODEL, FIELDS, PROMPT_VERSION, TEAM_PROMPT_VERSION, diagnose
+from observability import observe
 from test_investigator import http_service
 
 
 class EvaluationTests(unittest.TestCase):
+    def test_frozen_matches_online_capture_with_missing_metrics_and_truncated_logs(self):
+        case = next(item for item in evaluate.read(evaluate.CASES) if item["id"] == "truncated")
+        replay, _ = evaluate.frozen(case)
+        source = Flask("replay-source")
+        labels = {"service": "example-service", "environment": "local"}
+
+        @source.get("/api/v1/query")
+        def metrics():
+            return {"status": "success", "data": {"resultType": "vector", "result": [
+                {"metric": {"signal": "errors"}, "value": [1768435500, "9"]}]}}
+
+        @source.get("/loki/api/v1/query_range")
+        def logs():
+            entries = [[str(1768435500000000000 - i), json.dumps({"event": event})]
+                       for i, event in enumerate(case["logs"])]
+            return {"status": "success", "data": {"resultType": "streams", "result": [
+                {"stream": labels, "values": entries}]}}
+
+        with http_service(source) as url, patch("observability.timestamp", return_value=evaluate.END):
+            profile = {"id": "contract", "prometheus": {"url": url}, "loki": {"url": url}}
+            live = observe(profile, {**labels, "windowStart": evaluate.START, "windowEnd": evaluate.END})
+        self.assertEqual(replay, {**live, "snapshotId": replay["snapshotId"]})
+        metrics = replay["observations"]["metrics"]
+        self.assertEqual(metrics["missingSignals"], ["mean_seconds", "min_up", "requests"])
+        self.assertEqual(metrics["completeness"], "partial")
+        logs = replay["observations"]["logs"]
+        self.assertTrue(logs["truncated"])
+        self.assertEqual(len(logs["samples"]), 3)
+        self.assertEqual(logs["samples"][0]["timestampNs"], "1768435500000000000")
+
+    def test_frozen_partial_empty_and_failed_sources_remain_distinct(self):
+        cases = {case["id"]: case for case in evaluate.read(evaluate.CASES)}
+        for name, state, metric_status in (("errors", "partial", "ok"), ("no-data", "empty", "empty"),
+                                           ("sources-down", "partial", "error")):
+            with self.subTest(name=name):
+                snapshot, _ = evaluate.frozen(cases[name])
+                self.assertEqual(snapshot["completeness"], state)
+                self.assertEqual(snapshot["observations"]["metrics"]["status"], metric_status)
+        snapshot, _ = evaluate.frozen(cases["window-scope"])
+        self.assertEqual(snapshot["requestedRange"]["end"], evaluate.FUTURE)
+        self.assertEqual(snapshot["effectiveRange"]["end"], evaluate.END)
+        self.assertTrue(all(view["windowPending"] for view in snapshot["observations"].values()))
+
     def test_frozen_team_scope_reaches_holmes_without_adding_ground_truth(self):
         holmes = Flask("replay-contract")
         calls = []
