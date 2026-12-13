@@ -33,7 +33,7 @@
 
 - **离线实测**　用[验收脚本](#完成一条故障流程)在隔离环境中触发真实 HTTP 503，按规则分析，恢复后实测 200。无需模型密钥。
 - **可选模型**　HolmesGPT 通过两项只读工具核对本次冻结的证据。调查页显示实际工具调用和用量，模型调用可能产生费用。[配置与数据边界](agent/README.md)
-- **评测**　[冻结证据评测](docs/agent-evaluation.md)覆盖来源失败、样本截断、未来窗口及同名服务等场景。[v1.3.0 模型对照](docs/release-1.3.0.md)保留当时的用例和评分口径。
+- **评测**　[冻结证据评测](docs/agent-evaluation.md)覆盖来源失败、样本截断、未来窗口及同名服务等场景。[v1.3.0 模型对照](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.3.0.md)保留当时的用例和评分口径。
 
 ## 适用范围与主要能力
 
@@ -45,8 +45,14 @@
 | 告警与通知 | Alertmanager 发生/恢复、去重、服务和环境映射、维护静默、站内消息及邮件投递状态 |
 | 值班与工单 | 我的待处理、未分派、待验证恢复。处理中转派并通知新负责人。保存恢复依据、结构化复盘和我的改进事项 |
 | 服务与取证 | 检测 Prometheus/Loki 是否有匹配样本。发起调查前确认数据源、模式和查询窗口。每次调查保留独立证据和人工反馈 |
-| 评测与费用 | 在同一批冻结证据上对比模型质量、用量与耗时。平台管理员在「模型预算」查看当天 UTC 账本日的各模型 token、估算费用和已对账金额，可设置每日预算 |
+| 评测与费用 | 回放冻结证据，按统一标准人工评分。部署时通过环境变量设置每日预算和单次预留。平台管理员在「模型预算」查看 UTC 当日用量、估算费用和已对账金额，按供应商账单核对未知费用 |
 | 数据与恢复 | H2→PostgreSQL 核对迁移、加密备份、隔离恢复演练。管理员可查看已配置部署的备份、恢复和心跳状态 |
+
+### 一次调查如何得出结论
+
+值班人员选定工单和调查范围后，平台检查权限与额度。Agent 采集一次指标和脱敏日志，冻结为带时间和来源的快照。离线规则直接分析快照，HolmesGPT 只能通过两项只读工具核对本次证据。值班人员据此判断原因、执行修复并记录恢复结果。模型调用中断且费用不明时，平台保留预留记录，等待人工对账，不自动重发。
+
+v1.4.0 在隔离环境中验证了离线 503 故障到 200 恢复的流程。两张真实模型测试工单中，一次调用中断，另一张完成调查和关单。详见[本版验收范围](docs/release-1.4.0.md#验收范围与限制)和[调查流程](agent/README.md#一次调查的执行顺序)。
 
 ## 快速开始
 
@@ -130,7 +136,7 @@ App、Agent 和 Holmes 均提供版本标签与对应的完整源码提交号标
 
 默认离线模式下，可以先用一个正常请求体验管理员和运维人员的协作：
 
-1. 在浏览器打开 [checkout 示例请求](http://127.0.0.1:18761/checkout)，确认返回200，生成一条可供调查的请求样本。
+1. 在浏览器打开 [checkout 示例请求](http://127.0.0.1:18761/checkout)，确认返回 200，生成一条可供调查的请求样本。
 2. 用 `admin` 登录业务控制台，点击「创建工单」，选择 checkout，填写「核对 checkout 服务状态」。进入工单详情，点击「分派」，选择 `operator` 并填写处理说明。
 3. 用 `operator` 登录，从值班工作台的「我的待处理」进入工单。点击「开始处理」，再发起调查。确认预览中的服务、离线模式和 checkout 近期快照，完成后查看证据和离线建议。接入 Prometheus/Loki 的服务可在预览中确认或修改取证时间窗口。
 4. 再次请求 checkout，确认返回 200。回到工单点击「验证恢复」，按实测结果选择「通过」并保存恢复依据。已验证工单继续显示在「我的待处理」，可从值班工作台重新进入，完成「关闭并复盘」。填写影响、起止时间、原因和不确定性。复盘中分配给自己的改进项可从「我的改进事项」继续跟进。
@@ -170,46 +176,15 @@ python scripts/e2e.py --env-file .env --expect-mode offline
 
 ## 部署与外部服务接入
 
-本地体验之后，可按需部署到 Linux 单机，使用 PostgreSQL 18、TOTP、邮件通知、Prometheus/Alertmanager/Loki/Alloy、Caddy HTTPS 和加密备份。准备主机、域名及服务账户后，按下表填写配置。凭据存放在受限文件中。
+Linux 单机部署使用 PostgreSQL 18、Caddy HTTPS 和强制 TOTP。发布脚本会构建维护镜像，已有实例升级时会停应用并执行加密备份。请先准备恢复点和维护窗口。
 
-启用 Linux 备份与隔离恢复后，管理员可在「备份与恢复」查看状态。控制台展示本机记录的心跳发送结果，机外漏心跳告警由外部探测服务负责。配置与恢复步骤见 [Linux 接入手册](docs/production-setup.md)。源码版本与对应源码材料见 [GitHub Releases](https://github.com/W205614/Causelume/releases)。
-
-<details>
-<summary>查看外部服务配置与发布命令</summary>
-
-| 资源 | 填写位置 | 接入与验收 |
-|---|---|---|
-| Linux 云主机 | 部署目录 /opt/causelume，Docker Engine/Compose，防火墙 | 拉取已验证提交、下载发布镜像，检查磁盘与资源；备份旧部署后运行发布脚本。只对外发布 80/443。 |
-| 域名与 TLS | production.env 的 APP_DOMAIN、ACME_EMAIL | 将 DNS 指向主机，放通 80/443，Caddy 自动申请并续期证书；访问真实域名验证 Cookie、MFA、证书与重定向。 |
-| SMTP | production.env 的 SMTP_HOST/PORT/USERNAME/FROM，secrets/SMTP_PASSWORD | 使用服务商授权凭据。登录账户安全页设置收件邮箱；发出测试通知，核对实际收件和投递状态。 |
-| 异地备份 | production.env 的 RESTIC_REPOSITORY，secrets/RESTIC_PASSWORD、AWS_ACCESS_KEY_ID、AWS_SECRET_ACCESS_KEY | 初始化专用 restic 仓库，执行首次备份、隔离恢复；再启用每12小时备份与每月恢复演练定时器。 |
-| 外部探测 | heartbeat.env、production.env 的 BACKUP_HEARTBEAT_URL | 使用机外心跳服务检查平台运行和备份，配置周期与宽限，并验证心跳停止后的告警。 |
-| 真实模型 | secrets/OPENAI_API_KEY、AGENT_MODE=holmes、COMPOSE_PROFILES=holmes | 使用专用密钥。调查由人发起，按供应商计费。可选配置每日额度与单次预留。 |
-| 实际应用 | 服务目录和 deployment/observability 配置 | 注册 Prom 抓取目标和 Alloy 日志标签；在页面绑定批准的 prom-loki 数据源、serviceLabel 与 environment，检测连接后演练一次真实故障。 |
-
-首次准备服务器配置：
-
-~~~sh
-cp production.env.example production.env
-python scripts/init_production.py
-~~~
-
-编辑 production.env 和 secrets/ 外部凭据文件。保管 APP_MFA_KEY 与 restic 恢复密码的独立恢复副本。生产账户的首次绑定及恢复见 [账户与数据迁移](backend/STORAGE.md)。
-
-创建 Tag 或 Release 不会自动部署服务。使用已发布版本时，从目标 Release 的 `images.json` 取得 App 和 Agent 的完整摘要并分别填入 `APP_IMAGE` 和 `AGENT_IMAGE`。启用 Holmes 时也固定 `HOLMES_IMAGE`。`APP_RELEASE` 填镜像来源提交号。维护者发布新版本才需要手动镜像工作流。部署前检查目标版本的安全扫描、备份和外部资源，运行：
-
-~~~sh
-docker compose --env-file production.env -f compose.production.yaml -f compose.observability.yaml config --quiet
-sudo sh scripts/release.sh
-~~~
-
-发布脚本默认在 /opt/causelume 运行。已有实例更新时先执行加密备份，再迁移和检查健康。首次部署需要先初始化 restic 仓库，后续启用备份定时器。外部资源的详细接入、恢复及回退操作见 [生产接入手册](docs/production-setup.md)。
-
-</details>
+- [首次主机准备](docs/production-setup.md#首次主机准备)涵盖域名、凭据、镜像摘要和发布命令。版本标签与正式镜像的对应关系见 [images.json](https://github.com/W205614/Causelume/releases/download/v1.4.0/images.json)。
+- [观测接入](deployment/observability/README.md)说明如何采集项目指标和日志。多个团队共用后端时，先配置[团队标签与告警路由](docs/production-setup.md#同一组织内的多团队接入)。
+- [生产接入手册](docs/production-setup.md)列出 SMTP、模型预算、异地备份、恢复演练和机外探测的配置。上线前按[部署检查表](docs/operations.md#部署检查)在实际环境逐项验证。
 
 ## 日常故障处理
 
-1. Alertmanager 的发生事件按集成、fingerprint、startsAt 去重，自动创建并分派工单。恢复事件记录监控恢复，由负责人确认工单关闭。
+1. 平台按接入 ID、fingerprint 和 startsAt 对 Alertmanager 事件去重。首次收到 `firing` 事件时自动建单。服务的默认负责人仍是本队启用成员时自动派工，否则工单进入待分派队列。监控恢复后仍需人工验证并关闭工单。
 2. 通知中心显示站内消息和邮件状态；管理员可检查失败及结果未知的投递。维护静默会继续记录告警。
 3. 工单负责人发起只读调查，核对证据、可能原因和建议，再执行处理操作。调查详情保留查询范围、来源、采集时间和完整性。
 4. 写入通过、失败或未知的恢复依据；完成结构化复盘、改进事项、授权导出。必要时可重新打开工单。
@@ -314,7 +289,7 @@ python scripts/verify_candidate.py
 
 可用 `CAUSELUME_BROWSER` 环境变量指定本机 Edge/Chromium。`java`、`node` 和 `mvn` 需在 PATH；只有 `verify_postgres.py` 支持 `--maven` 指定 Maven 路径，`verify_local.py` 不支持该参数。先执行上面的 Maven 构建，再运行依赖本地 JAR 的验收。自动化验收使用独立测试数据、Mailpit 和离线调查。
 
-`verify_local.py` 启动临时数据库与独立测试进程，结束后关闭。测试覆盖浏览器交互、业务 API、数据库迁移、告警通知、观测取证、模型工具协议及备份恢复。各版本的实际验证范围见 [GitHub Releases](https://github.com/W205614/Causelume/releases)。
+`verify_local.py` 启动临时数据库与独立测试进程，结束后关闭。上述各项检查合计覆盖浏览器交互、业务 API、数据库迁移、告警通知、观测取证、模型工具协议及备份恢复。各版本的实际验证范围见 [GitHub Releases](https://github.com/W205614/Causelume/releases)。
 
 ## 许可证
 

@@ -4,6 +4,8 @@
 
 ## 注册一个服务
 
+以下步骤使用默认团队的独立观测源。多团队共享后端时，先按[多团队接入手册](../../docs/production-setup.md#同一组织内的多团队接入)配置可信的 `team` 标签、共享源绑定、告警聚合与接收器路由，再逐队验证。
+
 1. 确认 Prometheus 目标持有相同的 `service`、`environment` 标签。对 Micrometer 应用抓取 `/actuator/prometheus`。本项目使用 `app:9091` 与独立的 `MANAGEMENT_TOKEN`，示例 `example-service:8085` 仅在内部网络提供采集。
 2. 确认 Alloy 正在读取正确的项目日志。配置只读取项目共享卷内的 `app.log`、`example.log`，并向 Loki 发送相同的两个标签。读取位置保存在独立卷中，容器不挂载 Docker socket。单条 JSON 日志可以提供 `event,level,status,duration_ms`；其他内容在 Python 的证据边界脱敏。[Alloy 文件采集文档](https://grafana.com/docs/alloy/latest/reference/components/loki/loki.source.file/)
 3. 在 Java 管理界面将被监控服务绑定至 `prom-loki`，填入两个标签，执行连接检测。默认目标为 `causelume/local` 与 `example-service/local`。检测成功后应实际发起一个覆盖业务请求的历史窗口调查，查看两个来源、查询语句、时间、样本与覆盖程度。Prometheus 抓取间隔为 10 秒，窗口内只有一次抓取时计数器增量可能尚不可用。

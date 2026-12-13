@@ -75,7 +75,18 @@ Web 页面和 `/api` 同源。带请求体的 POST 使用 `application/json`。�
 
 可选的 windowStart、windowEnd 必须同时提供且含时区；省略时由服务端选择窗口。输入时间先四舍五入到微秒，再校验、存储和比较重投内容，与数据库原有精度转换一致；规范化后的窗口必须大于零且不超过一小时。同一 requestId 的窗口在微秒精度不同则返回 409。
 
-Java 将服务器端 AGENT_TOKEN 作为 Bearer 凭据，向 AGENT_URL 的 /investigate 发送字符串 taskId、服务名称 service。连接限时 3 秒，单次响应限时 95 秒。成功返回必须匹配 taskId，含 mode(offline/holmes)、非空 evidence（每项包括 source、detail）、possibleCause、uncertainty、recommendation。Java 校验后存储。422、504、服务不可达及无效数据会留下失败记录。反馈及任务创建记录于操作审计。DEMO_URL 的 /logs、/metrics 使用独立 EVIDENCE_TOKEN，只读代理的响应限时 5 秒。
+Java 使用服务端 `AGENT_TOKEN` 认证，向 Agent 的 `POST /investigate` 发送以下字段。业务调用方只需按上面的 `POST /api/tasks` 契约提交，不能自行指定数据源、团队标签或模型授权。
+
+| 内部字段 | 取值来源 |
+|---|---|
+| `taskId`、`service` | 字符串任务编号和服务标签。无标签时使用服务名 |
+| `sourceId`、`environment`、`windowStart`、`windowEnd` | 已绑定数据源的任务保存的来源、环境和起止时间。Checkout 读取近期快照 |
+| `team` | 仅共享源携带服务所属团队的 `slug`，与业务列表的数字 `teamId` 区分 |
+| `allowModel` | 仅当该任务存在 `HELD` 预留记录时为 `true`。Holmes 模式缺少授权返回 422 |
+
+[Agent 内部接口](../agent/README.md#内部接口)的 24 小时限制只适用于内部取证，工单调查仍遵循上面的 1 小时限制。
+
+连接限时 3 秒，单次响应限时 95 秒。成功返回必须匹配 taskId，含 mode(offline/holmes)、非空 evidence（每项包括 source、detail）、possibleCause、uncertainty、recommendation。Java 校验后存储。422、504、服务不可达及无效数据会留下失败记录。反馈及任务创建记录于操作审计。DEMO_URL 的 /logs、/metrics 使用独立 EVIDENCE_TOKEN，只读代理的响应限时 5 秒。
 
 平台管理员读取已入账的任务时，`GET /api/tasks/{id}` 另返回 `modelBilling`，包含 `state` 和 `actualUsd`。`GET /api/budget` 返回 `usageDateUtc` 和按模型聚合的 `usageByModel`。各组含调查、调用、跳过和调用未知数量，以及输入/输出 token、估算费用和实际核对金额。每项金额或用量都有对应的已记录数量，整组缺失时该项总量为 `null`。
 

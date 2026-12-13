@@ -1,19 +1,99 @@
 # Linux 单实例小团队接入手册
 
+首次部署请从[主机准备](#首次主机准备)开始。已有实例先看[发布与升级](#发布与升级)，确认备份和回退方案。多个团队共享观测后端时，在开放接入前完成下方配置。
+
 ## 同一组织内的多团队接入
 
 升级后的现有服务和账号归入默认团队。平台管理员可以管理全局账号、团队、权限和数据源绑定。团队管理员负责本队成员、服务设置与派工。移除成员时可指定本队接手人。尚未交接的工单出现在待分派队列，改进项可在原工单内重派。
 
-共享观测后端时，在平台管理的 Prometheus 采集配置与 Loki 写入端加上 `team`，其值使用团队固定标识。将对应源注册为 `"teamScoped": true`，然后由平台管理员为每队服务重新绑定。检测和取证都使用 `team`、`service`、`environment` 三个条件。共享后端的所有访问入口均需配置团队范围，包括默认团队使用的入口。采集端要保证标签来源可信，禁止队内被观测服务替其他团队设置该标签。默认团队仍可用独立的旧数据源和 Checkout 演示源。
+共享观测后端时，在平台管理的 Prometheus 采集配置与 Loki 写入端加上 `team`，其值使用团队固定标识。将对应源注册为 `"teamScoped": true`，然后由平台管理员为每队服务重新绑定。检测和取证都使用 `team`、`service`、`environment` 三个条件。共享后端的所有访问入口均需配置团队范围，包括默认团队使用的入口。采集端要保证标签来源可信，禁止队内被观测服务替其他团队设置该标签。默认团队仍可使用独立的旧数据源。Checkout 演示源仅在配置了 `DEMO_URL` 的环境中可用。
 
-新增 Alertmanager 接入时，将下面这种 JSON 文件作为应用服务的只读秘密挂载，并把 `ALERTMANAGER_REGISTRY_FILE` 设为容器内路径。每个接入使用不同的随机 Bearer 凭据。Alertmanager receiver 指向 `/api/integrations/alertmanager/<id>`，设置 `send_resolved: true`，并通过 `credentials_file` 引用该 receiver 的独立秘密。告警标签的 `team` 必须与接入绑定一致。服务标签或环境无法匹配时，按 webhook 拒收结果修正配置。原 `ALERTMANAGER_TOKEN` 和 `ALERTMANAGER_INTEGRATION_ID` 指向默认团队。
+### 让同名服务的告警进入各自团队
 
-~~~json
+仓库的[告警规则](../deployment/observability/service-alerts.yml)和[默认接收器](../deployment/observability/alertmanager.yml)面向默认团队。只在采集端增加 `team` 仍会让不同团队的同名服务在 5xx 规则中合并。下面以 `settlement` 和 `catalog` 两个团队为例，沿用原有 `primary` 接入处理默认团队告警。
+
+**1. 保留聚合标签。** 在主机的 `deployment/observability/service-alerts.yml` 中将 `ServiceHttpErrors` 的 `expr` 替换为下式。其他面向多团队的聚合规则也要保留 `team`。平台自身的单团队指标按原有归属处理。
+
+```promql
+sum by (team, service, environment) (increase(http_server_requests_seconds_count{status=~"5..",service!=""}[5m])) >= 3
+```
+
+**2. 登记接入。** 在受限的 `secrets/` 目录准备 `alertmanager-registry.json`。将两个占位值分别替换为不同的 24–256 位可打印 ASCII 随机令牌（不含空格），且与默认令牌不同。另将每个令牌单独写入同目录下对应的 `settlement.token`、`catalog.token` 文件。保管和挂载方式沿用[首次主机准备](#首次主机准备)的权限约束，确保容器可读，禁止提交实际凭据。
+
+```json
 [
-  {"id": "settlement", "team": "settlement", "token": "<替换为团队独立随机秘密>"},
-  {"id": "catalog", "team": "catalog", "token": "<使用另一份随机秘密>"}
+  {"id": "settlement", "team": "settlement", "token": "<替换为结算团队令牌>"},
+  {"id": "catalog", "team": "catalog", "token": "<替换为目录团队令牌>"}
 ]
-~~~
+```
+
+将下面的配置合并到 `deployment/observability/compose.site.yaml`，保留已有的服务、网络和挂载。文件路径相对于第一份 Compose 文件所在的项目根目录。
+
+```yaml
+services:
+  app:
+    environment:
+      ALERTMANAGER_REGISTRY_FILE: /run/secrets/alertmanager_registry
+    secrets: [alertmanager_registry]
+  alertmanager:
+    secrets: [settlement_token, catalog_token]
+secrets:
+  alertmanager_registry: {file: ./secrets/alertmanager-registry.json}
+  settlement_token: {file: ./secrets/settlement.token}
+  catalog_token: {file: ./secrets/catalog.token}
+```
+
+**3. 按团队路由。** 在主机的 `deployment/observability/alertmanager.yml` 中保留默认接收器和原有等待时间，将 `team` 加入分组键，并按标签选择对应接入。完整示例如下。
+
+```yaml
+route:
+  receiver: causelume
+  group_by: [team, alertname, service, environment]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 4h
+  routes:
+    - receiver: settlement
+      matchers: ['team="settlement"']
+    - receiver: catalog
+      matchers: ['team="catalog"']
+receivers:
+  - name: causelume
+    webhook_configs:
+      - url: http://app:8080/api/integrations/alertmanager/primary
+        max_alerts: 100
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /run/secrets/ALERTMANAGER_TOKEN
+  - name: settlement
+    webhook_configs:
+      - url: http://app:8080/api/integrations/alertmanager/settlement
+        max_alerts: 100
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /run/secrets/settlement_token
+  - name: catalog
+    webhook_configs:
+      - url: http://app:8080/api/integrations/alertmanager/catalog
+        max_alerts: 100
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /run/secrets/catalog_token
+```
+
+**4. 验证归属。** 用下方命令检查合并配置。按发布流程加载配置后，在隔离环境给两队各登记一个相同 `service`、`environment` 的服务。先仅让一个团队达到阈值，确认另一队没有工单。再让两队分别触发和恢复，核对工单、证据及恢复记录各自独立。
+
+```sh
+docker compose --env-file production.env -f compose.production.yaml -f compose.observability.yaml -f deployment/observability/compose.site.yaml config --quiet
+```
+
+新增接入要求 `labels.team` 等于所绑定的团队标识。缺失或不符时，该条告警被拒收为 403。默认接入允许省略 `team` 或填 `default`，因此应在发送前核对各团队告警的实际标签。批量拒收与排查见[告警与通知](../backend/ALERTING.md)。
 
 ### 从 V9 升级与回退
 
@@ -21,15 +101,13 @@
 
 如果验收失败且尚未恢复业务写入，停止新应用，从升级前备份恢复到独立数据卷或数据库，使用旧镜像启动并确认读回，再切换。V10 库需搭配 V10 应用。恢复写入后的回退需先保护升级后业务变更，再决定恢复时点。
 
-本手册包含主机准备、外部服务配置、备份恢复和版本更新步骤。准备主机、域名、SMTP、异地仓库和外部探测后，按对应章节接入。部署前确认团队成员、服务归属、受信任的观测标签及证据共享范围。
-
 ## 首次主机准备
 
 1. 安装维护中的 Linux、Python 3.13、Docker Engine 和 Compose v2，启用主机时间同步。工作目录设为 /opt/causelume。Python 用于配置初始化及发布脚本；运行 app/agent 镜像无需宿主 Java、Maven 或 Node。发布脚本还会从源码构建备份/恢复维护镜像，需保留完整源码及联网构建条件。
 2. 防火墙只向外开放 SSH（限制来源）及 80/443。PostgreSQL、Agent、Holmes、Prometheus、Loki、Alertmanager 与管理指标端口通过内部网络访问。
 3. 获取 `v1.4.0` Tag 或经过审核的其他版本完整源码，复制 production.env.example 为 production.env。以专用部署用户运行 `python scripts/init_production.py`。Linux 上 `secrets/` 权限为 0700，其他宿主用户无法遍历。内部凭据文件权限为 0444，Compose 按服务授权单独只读挂载，使容器中不同 UID 能读取所需文件。备份服务另有整个目录的归档权限。将该目录置于部署用户控制、未公开共享的路径下。
 4. 下载 [v1.4.0 的镜像清单](https://github.com/W205614/Causelume/releases/download/v1.4.0/images.json)。将 `images.app.version.registryReference`、`images.agent.version.registryReference` 分别填入 `APP_IMAGE`、`AGENT_IMAGE`，将清单中的 `commit` 填入 `APP_RELEASE`。启用 Holmes 时，将 `images.holmes.version.registryReference` 填入 `HOLMES_IMAGE`。部署其他版本时使用该版本 Release 的镜像清单。
-5. 编辑外部凭据及域名，先运行 Compose config --quiet，再使用 sh scripts/release.sh。部署依赖的角色、数据库和内部网络由配置创建。
+5. 编辑外部凭据及域名，先检查 Compose 配置，再运行发布脚本。已有 `deployment/observability/compose.site.yaml` 时，检查命令也需显式合并该文件，见[多团队示例](#让同名服务的告警进入各自团队)。部署依赖的角色、数据库和内部网络由配置创建。
 
 ~~~sh
 docker compose --env-file production.env -f compose.production.yaml -f compose.observability.yaml config --quiet
@@ -51,7 +129,7 @@ sh scripts/release.sh
 
 APP_DOMAIN 填域名，不带 https://；非标准端口需显式设置相应入口。ACME_EMAIL 填证书维护邮箱。DNS A/AAAA 必须指向可达主机，80/443 应从外部到达 Caddy。APP_PUBLIC_ORIGIN 由编排生成，生产会话强制 Secure 与 MFA。
 
-首次使用环境中的 APP_ADMIN_PASSWORD/APP_OPERATOR_PASSWORD 初始化账户。进入账户安全绑定验证器、保存单次恢复码，再设置通知邮箱。已有数据库的密码通过账户维护操作修改。部署使用专用模型密钥，已公开或共享过的密钥先完成轮换。
+首次登录从部署主机的 `secrets/APP_ADMIN_PASSWORD` 和 `secrets/APP_OPERATOR_PASSWORD` 分别取得初始密码。进入账户安全绑定验证器、保存单次恢复码，再设置通知邮箱。已有数据库的密码通过账户维护操作修改。部署使用专用模型密钥，已公开或共享过的密钥先完成轮换。
 
 在实际域名下检查证书链、HTTP跳转、MFA/恢复码、退出登录和停用会话，并从机外验证访问结果。
 
