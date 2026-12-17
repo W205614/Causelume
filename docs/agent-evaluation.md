@@ -42,7 +42,7 @@ docker run --rm --name causelume-evaluation -p 127.0.0.1:5050:5050 \
   -e LLM_REQUEST_TIMEOUT=60 -e LLM_RATE_LIMIT_MAX_WAIT_SECONDS=0 \
   -v "$PWD/agent/holmes-observations.yaml:/etc/causelume/config.yaml:ro" \
   -v "$PWD/agent/holmes-models.yaml:/etc/causelume/models.yaml:ro" \
-  --entrypoint python ghcr.io/w205614/causelume-holmes:v1.4.0 -u server.py
+  --entrypoint python ghcr.io/wangjinyangx/causelume-holmes:v1.4.0 -u server.py
 ```
 
 在另一终端执行评测，结束后按 `Ctrl+C` 停止隔离 Holmes。

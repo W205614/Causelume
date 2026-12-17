@@ -16,7 +16,7 @@
 
 ## 验收范围与限制
 
-以下结果来自 2026-12-12 的发布验收。[v1.4.0 源码](https://github.com/W205614/Causelume/tree/4cf78e2fc3f98bc56982f7fed47404a1cf695771)与[正式镜像清单](https://github.com/W205614/Causelume/releases/download/v1.4.0/images.json)对应同一提交。[候选镜像检查](https://github.com/W205614/Causelume/actions/runs/48981276968)和[正式镜像推广](https://github.com/W205614/Causelume/actions/runs/48982496764)均通过。
+以下结果来自 2026-12-12 的发布验收。[v1.4.0 源码](https://github.com/WangJinyangX/Causelume/tree/4cf78e2fc3f98bc56982f7fed47404a1cf695771)与[正式镜像清单](https://github.com/WangJinyangX/Causelume/releases/download/v1.4.0/images.json)对应同一提交。[候选镜像检查](https://github.com/WangJinyangX/Causelume/actions/runs/48981276968)和[正式镜像推广](https://github.com/WangJinyangX/Causelume/actions/runs/48982496764)均通过。
 
 | 范围 | 验收结果 |
 |---|---|

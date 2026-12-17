@@ -4,7 +4,7 @@
 
 ## 反馈问题
 
-在 [Issues](https://github.com/W205614/Causelume/issues) 提供提交号或镜像摘要、复现步骤、预期与实际结果，以及相关脱敏日志。安全漏洞通过 [私密报告入口](SECURITY.md) 反馈。
+在 [Issues](https://github.com/WangJinyangX/Causelume/issues) 提供提交号或镜像摘要、复现步骤、预期与实际结果，以及相关脱敏日志。安全漏洞通过 [私密报告入口](SECURITY.md) 反馈。
 
 ## 修改与验证
 
