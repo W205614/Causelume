@@ -15,6 +15,6 @@ COPY agent/common.py agent/observability.py agent/investigator.py agent/checkout
 COPY LICENSE THIRD_PARTY_NOTICES.md deployment/licenses/SOURCES.md /usr/share/causelume/licenses/
 RUN cp /lib/apk/db/installed /usr/share/causelume/licenses/alpine-packages.txt \
  && python -c "import importlib.metadata as m; print('\n'.join(sorted(d.metadata['Name']+'=='+d.version for d in m.distributions(path=['/opt/dependencies']))))" > /usr/share/causelume/licenses/python-packages.txt
-LABEL org.opencontainers.image.source="https://github.com/W205614/Causelume"
+LABEL org.opencontainers.image.source="https://github.com/WangJinyangX/Causelume"
 USER 65532:65532
 CMD ["python", "investigator.py"]

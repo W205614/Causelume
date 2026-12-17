@@ -17,7 +17,7 @@ COPY --from=build /src/backend/target/causelume-1.4.0.jar /app/server.jar
 COPY LICENSE THIRD_PARTY_NOTICES.md deployment/licenses/SOURCES.md /usr/share/causelume/licenses/
 COPY --from=build /src/runtime-dependencies.txt /usr/share/causelume/licenses/java-dependencies.txt
 RUN cp /lib/apk/db/installed /usr/share/causelume/licenses/alpine-packages.txt
-LABEL org.opencontainers.image.source="https://github.com/W205614/Causelume"
+LABEL org.opencontainers.image.source="https://github.com/WangJinyangX/Causelume"
 USER 999:999
 EXPOSE 8080
 ENTRYPOINT ["java","-jar","/app/server.jar"]

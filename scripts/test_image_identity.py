@@ -13,7 +13,7 @@ import unittest
 from image_identity import archive_identity
 
 
-IMAGE = "ghcr.io/w205614/causelume-app:fixture"
+IMAGE = "ghcr.io/wangjinyangx/causelume-app:fixture"
 SCRIPT = Path(__file__).with_name("image_identity.py")
 
 

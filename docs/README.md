@@ -24,18 +24,18 @@
 
 ## 版本与历史验收
 
-**当前版本 v1.4.0** · [变更、升级与验收范围](release-1.4.0.md) · [发布附件](https://github.com/W205614/Causelume/releases/tag/v1.4.0) · [镜像摘要](https://github.com/W205614/Causelume/releases/download/v1.4.0/images.json)
+**当前版本 v1.4.0** · [变更、升级与验收范围](release-1.4.0.md) · [发布附件](https://github.com/WangJinyangX/Causelume/releases/tag/v1.4.0) · [镜像摘要](https://github.com/WangJinyangX/Causelume/releases/download/v1.4.0/images.json)
 
-维护者可查看[两阶段镜像工作流](https://github.com/W205614/Causelume/actions/workflows/release.yml)。历史记录中的命令、模型分数和部署条件仅适用于对应版本。
+维护者可查看[两阶段镜像工作流](https://github.com/WangJinyangX/Causelume/actions/workflows/release.yml)。历史记录中的命令、模型分数和部署条件仅适用于对应版本。
 
 <details>
 <summary>展开历史版本与阶段记录</summary>
 
-旧报告和[历史截图](https://github.com/W205614/Causelume/tree/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/images)保存在 v1.4.0 发布时的 Git 快照中。
+旧报告和[历史截图](https://github.com/WangJinyangX/Causelume/tree/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/images)保存在 v1.4.0 发布时的 Git 快照中。
 
-- [v1.3.1 冻结工具与镜像补丁](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.3.1.md) · [v1.3.0 三模型对照与镜像验收](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.3.0.md)
-- [v1.2.2](https://github.com/W205614/Causelume/releases/tag/v1.2.2) · [v1.2.0](https://github.com/W205614/Causelume/releases/tag/v1.2.0) · [v1.1.1](https://github.com/W205614/Causelume/releases/tag/v1.1.1) · [v1.1.0 真实模型补验](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.1.0.md)
-- [v1.0.3 安全修复与模型验收](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.0.3.md) · [v1.0.2 告警重投与镜像分发](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.0.2.md) · [v1.0.1 请求重投](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.0.1.md) · [v1.0.0 源码发布](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.0.0.md)
-- [小团队交付](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/team-release-2026-11-06.md) · [个人版验证](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/personal-release.md) · [状态核验](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/status-2026-11-06.md) · [实施记录](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/implementation.md) · [早期验收](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/verification.md) · [增量审查](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/review-2026-11-06.md)
+- [v1.3.1 冻结工具与镜像补丁](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.3.1.md) · [v1.3.0 三模型对照与镜像验收](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.3.0.md)
+- [v1.2.2](https://github.com/WangJinyangX/Causelume/releases/tag/v1.2.2) · [v1.2.0](https://github.com/WangJinyangX/Causelume/releases/tag/v1.2.0) · [v1.1.1](https://github.com/WangJinyangX/Causelume/releases/tag/v1.1.1) · [v1.1.0 真实模型补验](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.1.0.md)
+- [v1.0.3 安全修复与模型验收](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.0.3.md) · [v1.0.2 告警重投与镜像分发](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.0.2.md) · [v1.0.1 请求重投](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.0.1.md) · [v1.0.0 源码发布](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.0.0.md)
+- [小团队交付](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/team-release-2026-11-06.md) · [个人版验证](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/personal-release.md) · [状态核验](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/status-2026-11-06.md) · [实施记录](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/implementation.md) · [早期验收](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/verification.md) · [增量审查](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/review-2026-11-06.md)
 
 </details>

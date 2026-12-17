@@ -2,11 +2,11 @@
 
 面向个人开发者和小型技术团队。Causelume 把告警、工单、只读调查、恢复验证和复盘放在同一个工作台里。Agent 读取冻结的指标和脱敏日志，值班人员核对证据、处理故障并确认恢复。
 
-[![Verify](https://github.com/W205614/Causelume/actions/workflows/verify.yml/badge.svg)](https://github.com/W205614/Causelume/actions/workflows/verify.yml)
+[![Verify](https://github.com/WangJinyangX/Causelume/actions/workflows/verify.yml/badge.svg)](https://github.com/WangJinyangX/Causelume/actions/workflows/verify.yml)
 
 [快速开始](#快速开始) · [第一次体验](#第一次体验) · [完整故障流程](#完成一条故障流程) · [源码阅读入口](#源码阅读入口) · [文档导航](docs/README.md) · [Linux 部署](docs/production-setup.md)
 
-**[v1.4.0](https://github.com/W205614/Causelume/releases/tag/v1.4.0)** 为本阶段功能定稿版，后续按使用反馈维护。[版本说明](docs/release-1.4.0.md) · [模型评测方法](docs/agent-evaluation.md) · [历史版本](https://github.com/W205614/Causelume/releases)
+**[v1.4.0](https://github.com/WangJinyangX/Causelume/releases/tag/v1.4.0)** 为本阶段功能定稿版，后续按使用反馈维护。[版本说明](docs/release-1.4.0.md) · [模型评测方法](docs/agent-evaluation.md) · [历史版本](https://github.com/WangJinyangX/Causelume/releases)
 
 ## 控制台实景
 
@@ -33,7 +33,7 @@
 
 - **离线实测**　用[验收脚本](#完成一条故障流程)在隔离环境中触发真实 HTTP 503，按规则分析，恢复后实测 200。无需模型密钥。
 - **可选模型**　HolmesGPT 通过两项只读工具核对本次冻结的证据。调查页显示实际工具调用和用量，模型调用可能产生费用。[配置与数据边界](agent/README.md)
-- **评测**　[冻结证据评测](docs/agent-evaluation.md)覆盖来源失败、样本截断、未来窗口及同名服务等场景。[v1.3.0 模型对照](https://github.com/W205614/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.3.0.md)保留当时的用例和评分口径。
+- **评测**　[冻结证据评测](docs/agent-evaluation.md)覆盖来源失败、样本截断、未来窗口及同名服务等场景。[v1.3.0 模型对照](https://github.com/WangJinyangX/Causelume/blob/4cf78e2fc3f98bc56982f7fed47404a1cf695771/docs/release-1.3.0.md)保留当时的用例和评分口径。
 
 ## 适用范围与主要能力
 
@@ -82,12 +82,20 @@ v1.4.0 发布镜像的平台为 `linux/amd64`。Windows Docker Desktop 使用 Li
 ### 获取版本并配置
 
 ~~~sh
-git clone --branch v1.4.0 --depth 1 https://github.com/W205614/Causelume.git
+git clone --branch v1.4.0 --depth 1 https://github.com/WangJinyangX/Causelume.git
 cd Causelume
 python scripts/init_env.py
 ~~~
 
 初始化脚本在项目根目录生成带随机本地凭据的 `.env`。首次体验沿用默认 `AGENT_MODE=offline`。已有部署请先查看下方「已有部署与本机配置」。
+
+v1.4.0 标签中的 Compose 仍指向迁移前的镜像仓库。首次启动前，将 `.env` 中的三个镜像变量设为以下值。
+
+~~~dotenv
+APP_IMAGE=ghcr.io/wangjinyangx/causelume-app:v1.4.0
+AGENT_IMAGE=ghcr.io/wangjinyangx/causelume-agent:v1.4.0
+HOLMES_IMAGE=ghcr.io/wangjinyangx/causelume-holmes:v1.4.0
+~~~
 
 ### 启动发布镜像
 
@@ -100,13 +108,13 @@ docker compose up -d --no-build --wait --wait-timeout 180 app agent checkout
 
 以上命令使用 v1.4.0 Tag 的部署文件。`checkout` 使用与 `agent` 相同的镜像，通过独立命令启动示例服务。
 
-| Compose 服务 | 默认公开镜像 |
+| Compose 服务 | 公开镜像 |
 |---|---|
-| `app` | `ghcr.io/w205614/causelume-app:v1.4.0` |
-| `agent`、`checkout` | `ghcr.io/w205614/causelume-agent:v1.4.0` |
-| `holmes`（可选） | `ghcr.io/w205614/causelume-holmes:v1.4.0` |
+| `app` | `ghcr.io/wangjinyangx/causelume-app:v1.4.0` |
+| `agent`、`checkout` | `ghcr.io/wangjinyangx/causelume-agent:v1.4.0` |
+| `holmes`（可选） | `ghcr.io/wangjinyangx/causelume-holmes:v1.4.0` |
 
-App、Agent 和 Holmes 均提供版本标签与对应的完整源码提交号标签。[Release 镜像清单](https://github.com/W205614/Causelume/releases/download/v1.4.0/images.json)记录源码提交和不可变摘要。[app Package](https://github.com/users/W205614/packages/container/package/causelume-app) · [agent Package](https://github.com/users/W205614/packages/container/package/causelume-agent)
+App、Agent 和 Holmes 均提供版本标签与对应的完整源码提交号标签。[Release 镜像清单](https://github.com/WangJinyangX/Causelume/releases/download/v1.4.0/images.json)记录源码提交和不可变摘要。[app Package](https://github.com/users/WangJinyangX/packages/container/package/causelume-app) · [agent Package](https://github.com/users/WangJinyangX/packages/container/package/causelume-agent)
 
 ### 访问与登录
 
@@ -126,7 +134,7 @@ App、Agent 和 Holmes 均提供版本标签与对应的完整源码提交号标
 
 已有 `.env` 时跳过初始化。升级前备份数据库并在副本上验证迁移。使用与原部署相同的 Compose 项目名和业务卷，更新镜像后重新创建容器。应用继续使用业务库中已保存的账户。 [数据迁移](backend/STORAGE.md) · [运维手册](docs/operations.md)
 
-`.env` 中的 `APP_IMAGE` 和 `AGENT_IMAGE` 未设置或留空时使用上表的版本标签。需要按摘要锁定时，使用目标 Release 镜像清单中的完整 `registryReference`，再执行拉取和启动命令。已有数据库继续使用原账号密码。
+已有部署请检查 `.env` 中的镜像地址。按摘要锁定时，将目标 Release 清单中 `registryReference` 的仓库前缀改为 `ghcr.io/wangjinyangx/`，保留镜像名和 `@sha256:` 后的完整摘要，再执行拉取和启动命令。已有数据库继续使用原账号密码。
 
 本机配置可放在不入库的 `compose.override.yaml`。Compose 默认自动合并它；使用 `-f` 时同时列出所需的覆盖文件。`AGENT_MODE=offline` 使用离线规则，`holmes` 使用真实模型。
 
@@ -178,7 +186,7 @@ python scripts/e2e.py --env-file .env --expect-mode offline
 
 Linux 单机部署使用 PostgreSQL 18、Caddy HTTPS 和强制 TOTP。发布脚本会构建维护镜像，已有实例升级时会停应用并执行加密备份。请先准备恢复点和维护窗口。
 
-- [首次主机准备](docs/production-setup.md#首次主机准备)涵盖域名、凭据、镜像摘要和发布命令。版本标签与正式镜像的对应关系见 [images.json](https://github.com/W205614/Causelume/releases/download/v1.4.0/images.json)。
+- [首次主机准备](docs/production-setup.md#首次主机准备)涵盖域名、凭据、镜像摘要和发布命令。版本标签与正式镜像的对应关系见 [images.json](https://github.com/WangJinyangX/Causelume/releases/download/v1.4.0/images.json)。
 - [观测接入](deployment/observability/README.md)说明如何采集项目指标和日志。多个团队共用后端时，先配置[团队标签与告警路由](docs/production-setup.md#同一组织内的多团队接入)。
 - [生产接入手册](docs/production-setup.md)列出 SMTP、模型预算、异地备份、恢复演练和机外探测的配置。上线前按[部署检查表](docs/operations.md#部署检查)在实际环境逐项验证。
 
@@ -289,10 +297,10 @@ python scripts/verify_candidate.py
 
 可用 `CAUSELUME_BROWSER` 环境变量指定本机 Edge/Chromium。`java`、`node` 和 `mvn` 需在 PATH；只有 `verify_postgres.py` 支持 `--maven` 指定 Maven 路径，`verify_local.py` 不支持该参数。先执行上面的 Maven 构建，再运行依赖本地 JAR 的验收。自动化验收使用独立测试数据、Mailpit 和离线调查。
 
-`verify_local.py` 启动临时数据库与独立测试进程，结束后关闭。上述各项检查合计覆盖浏览器交互、业务 API、数据库迁移、告警通知、观测取证、模型工具协议及备份恢复。各版本的实际验证范围见 [GitHub Releases](https://github.com/W205614/Causelume/releases)。
+`verify_local.py` 启动临时数据库与独立测试进程，结束后关闭。上述各项检查合计覆盖浏览器交互、业务 API、数据库迁移、告警通知、观测取证、模型工具协议及备份恢复。各版本的实际验证范围见 [GitHub Releases](https://github.com/WangJinyangX/Causelume/releases)。
 
 ## 许可证
 
 本项目自有代码和素材采用 [MIT 许可证](LICENSE)，Copyright (c) 2026 W205614。第三方依赖和独立运行的外部组件保留各自许可证，详见 [第三方说明](THIRD_PARTY_NOTICES.md)。
 
-v1.4.0 镜像的 [第三方对应源码包](https://github.com/W205614/Causelume/releases/download/v1.4.0/causelume-v1.4.0-third-party-sources.zip) 可用 [本版 SHA256SUMS](https://github.com/W205614/Causelume/releases/download/v1.4.0/SHA256SUMS) 校验。
+v1.4.0 镜像的 [第三方对应源码包](https://github.com/WangJinyangX/Causelume/releases/download/v1.4.0/causelume-v1.4.0-third-party-sources.zip) 可用 [本版 SHA256SUMS](https://github.com/WangJinyangX/Causelume/releases/download/v1.4.0/SHA256SUMS) 校验。

@@ -106,7 +106,7 @@ docker compose --env-file production.env -f compose.production.yaml -f compose.o
 1. 安装维护中的 Linux、Python 3.13、Docker Engine 和 Compose v2，启用主机时间同步。工作目录设为 /opt/causelume。Python 用于配置初始化及发布脚本；运行 app/agent 镜像无需宿主 Java、Maven 或 Node。发布脚本还会从源码构建备份/恢复维护镜像，需保留完整源码及联网构建条件。
 2. 防火墙只向外开放 SSH（限制来源）及 80/443。PostgreSQL、Agent、Holmes、Prometheus、Loki、Alertmanager 与管理指标端口通过内部网络访问。
 3. 获取 `v1.4.0` Tag 或经过审核的其他版本完整源码，复制 production.env.example 为 production.env。以专用部署用户运行 `python scripts/init_production.py`。Linux 上 `secrets/` 权限为 0700，其他宿主用户无法遍历。内部凭据文件权限为 0444，Compose 按服务授权单独只读挂载，使容器中不同 UID 能读取所需文件。备份服务另有整个目录的归档权限。将该目录置于部署用户控制、未公开共享的路径下。
-4. 下载 [v1.4.0 的镜像清单](https://github.com/W205614/Causelume/releases/download/v1.4.0/images.json)。将 `images.app.version.registryReference`、`images.agent.version.registryReference` 分别填入 `APP_IMAGE`、`AGENT_IMAGE`，将清单中的 `commit` 填入 `APP_RELEASE`。启用 Holmes 时，将 `images.holmes.version.registryReference` 填入 `HOLMES_IMAGE`。部署其他版本时使用该版本 Release 的镜像清单。
+4. 下载 [v1.4.0 的镜像清单](https://github.com/WangJinyangX/Causelume/releases/download/v1.4.0/images.json)。原始清单保留了迁移前的地址。填写镜像变量时使用 `ghcr.io/wangjinyangx/` 前缀，保留组件名和摘要。将 `images.app.version.registryReference`、`images.agent.version.registryReference` 分别填入 `APP_IMAGE`、`AGENT_IMAGE`，将清单中的 `commit` 填入 `APP_RELEASE`。启用 Holmes 时，将 `images.holmes.version.registryReference` 填入 `HOLMES_IMAGE`。部署其他版本时使用该版本 Release 的镜像清单。
 5. 编辑外部凭据及域名，先检查 Compose 配置，再运行发布脚本。已有 `deployment/observability/compose.site.yaml` 时，检查命令也需显式合并该文件，见[多团队示例](#让同名服务的告警进入各自团队)。部署依赖的角色、数据库和内部网络由配置创建。
 
 ~~~sh
@@ -121,7 +121,7 @@ sh scripts/release.sh
 
 镜像工作流仅支持手动触发；创建源码 Tag 或 Release 不会推送镜像。第一次将 `candidate_run_id` 留空，构建、全部严重级别扫描、离线闭环并采集对应源码，输出七天保留的 `release-candidate`。检查同一提交所需 CI 后再次触发并填写成功候选运行 ID；推广加载原镜像，核对 config 摘要和有序解压层，推送完整提交号及 `v版本` 两个标签，不覆盖同标签的不同内容、不重新构建。随后实际拉取默认 Compose 镜像并运行离线闭环。
 
-发布包为 `causelume-app`、`causelume-agent` 和 `causelume-holmes`，均位于 `ghcr.io/w205614`。维护者将对应源码及校验材料随版本 Release 发布，以 `images.json` 关联实际镜像，完成公开获取、真实接入及约定日常环境验收。普通使用者直接获取已发布版本，不需要执行这段流程。若另有经确认的私有目标，其访问权限与登录要求另行核对；不改变既定公开包的可见性。
+发布包为 `causelume-app`、`causelume-agent` 和 `causelume-holmes`，均位于 `ghcr.io/wangjinyangx`。维护者将对应源码及校验材料随版本 Release 发布，以 `images.json` 关联实际镜像，完成公开获取、真实接入及约定日常环境验收。普通使用者直接获取已发布版本，不需要执行这段流程。若另有经确认的私有目标，其访问权限与登录要求另行核对；不改变既定公开包的可见性。
 
 </details>
 
@@ -214,4 +214,4 @@ systemctl list-timers 'causelume-*'
 
 ## 镜像发布权限排障
 
-发布工作流使用仓库 GITHUB_TOKEN 的 packages:write 权限，镜像附带本仓库 source/revision 标签。若 GHCR 返回 denied，由包所有者在 GitHub Packages 的包设置中核对关联仓库为 W205614/Causelume，并在 Manage Actions access 中授予该仓库 Write。具体步骤见 [GitHub官方权限说明](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)。凭据通过GitHub Secrets或标准输入提供，发布流程保留安全扫描；推送成功后，从发布工作流的 `release-manifest` 制品取得 `images.json`，将其中的完整摘要引用填入生产配置。
+发布工作流使用仓库 GITHUB_TOKEN 的 packages:write 权限，镜像附带本仓库 source/revision 标签。若 GHCR 返回 denied，由包所有者在 GitHub Packages 的包设置中核对关联仓库为 WangJinyangX/Causelume，并在 Manage Actions access 中授予该仓库 Write。具体步骤见 [GitHub官方权限说明](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)。凭据通过GitHub Secrets或标准输入提供，发布流程保留安全扫描；推送成功后，从发布工作流的 `release-manifest` 制品取得 `images.json`，将其中的完整摘要引用填入生产配置。

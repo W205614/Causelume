@@ -24,7 +24,7 @@ COPY --from=holmes-runtime / /
 ENV PATH="/venv/bin:/usr/local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
     LANG=C.UTF-8 PYTHONUNBUFFERED=1 PYTHONPATH=".:/app/holmes" \
     PYTHON_VERSION=3.11.18 PYTHON_SHA256=9120e0a653868f6e3698d36cdd99e5a58903ec9469e448f21d98f7b16d8fa290
-LABEL org.opencontainers.image.source="https://github.com/W205614/Causelume" \
+LABEL org.opencontainers.image.source="https://github.com/WangJinyangX/Causelume" \
       org.opencontainers.image.base.name="docker.io/robustadev/holmes:0.49.0" \
       org.opencontainers.image.base.digest="sha256:e17b24d30afb70d1808fd1c03a6c2520b6e91d3cabde25e88872ccedada5f7e2"
 WORKDIR /app

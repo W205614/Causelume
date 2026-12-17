@@ -9,12 +9,12 @@ included in the source bundle.
 The release matching the image's `org.opencontainers.image.version` label provides
 `causelume-v<VERSION>-third-party-sources.zip` alongside the application source ZIP:
 
-https://github.com/W205614/Causelume/releases
+https://github.com/WangJinyangX/Causelume/releases
 
 For the v1.4.0 release, download the
-[v1.4.0 corresponding source ZIP](https://github.com/W205614/Causelume/releases/download/v1.4.0/causelume-v1.4.0-third-party-sources.zip)
+[v1.4.0 corresponding source ZIP](https://github.com/WangJinyangX/Causelume/releases/download/v1.4.0/causelume-v1.4.0-third-party-sources.zip)
 and verify it against
-[v1.4.0 SHA256SUMS](https://github.com/W205614/Causelume/releases/download/v1.4.0/SHA256SUMS).
+[v1.4.0 SHA256SUMS](https://github.com/WangJinyangX/Causelume/releases/download/v1.4.0/SHA256SUMS).
 
 The bundle's `manifest.json` binds the collected sources to the actual app, agent and Holmes image IDs and records each download URL, size, SHA-256, and available
 upstream checksum. It includes Alpine recipes and patches at each image's installed package

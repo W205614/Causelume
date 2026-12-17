@@ -42,16 +42,16 @@ jobs:
         if: inputs.candidate_run_id == ''
         run: |
           version=$(python -c 'import json; print(json.load(open("frontend/package.json"))["version"])')
-          docker build --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version -t ghcr.io/w205614/causelume-app:${GITHUB_SHA} .
-          docker build -f deployment/holmes/Dockerfile --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version -t ghcr.io/w205614/causelume-holmes:$GITHUB_SHA .
-          docker build -f agent/Dockerfile --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version -t ghcr.io/w205614/causelume-agent:${GITHUB_SHA} .
+          docker build --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version -t ghcr.io/wangjinyangx/causelume-app:${GITHUB_SHA} .
+          docker build -f deployment/holmes/Dockerfile --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version -t ghcr.io/wangjinyangx/causelume-holmes:$GITHUB_SHA .
+          docker build -f agent/Dockerfile --label org.opencontainers.image.revision=$GITHUB_SHA --label org.opencontainers.image.version=$version -t ghcr.io/wangjinyangx/causelume-agent:${GITHUB_SHA} .
       - name: Exercise the exact images before publishing
         if: inputs.candidate_run_id == ''
         run: |
           python - <<'PY'
           import json, os
           from pathlib import Path
-          prefix = 'ghcr.io/w205614/causelume-'
+          prefix = 'ghcr.io/wangjinyangx/causelume-'
           Path('/tmp/release-images.json').write_text(json.dumps({'services': {
             'app': {'image': prefix + 'app:' + os.environ['GITHUB_SHA']},
             'agent': {'image': prefix + 'agent:' + os.environ['GITHUB_SHA']},
@@ -59,23 +59,23 @@ jobs:
           PY
           docker compose -p causelume-release -f compose.yaml -f /tmp/release-images.json up -d --no-build --wait --wait-timeout 180 app agent checkout
           python scripts/e2e.py --env-file .env
-          python scripts/verify_candidate.py --browser --app-image ghcr.io/w205614/causelume-app:${GITHUB_SHA} --agent-image ghcr.io/w205614/causelume-agent:${GITHUB_SHA}
+          python scripts/verify_candidate.py --browser --app-image ghcr.io/wangjinyangx/causelume-app:${GITHUB_SHA} --agent-image ghcr.io/wangjinyangx/causelume-agent:${GITHUB_SHA}
       - name: Verify candidate Holmes without provider access
         if: inputs.candidate_run_id == ''
         run: |
-          docker run --rm --network none --entrypoint /bin/sh ghcr.io/w205614/causelume-holmes:$GITHUB_SHA \
+          docker run --rm --network none --entrypoint /bin/sh ghcr.io/wangjinyangx/causelume-holmes:$GITHUB_SHA \
             -c 'for cli in argocd helm kubectl; do if command -v "$cli"; then exit 1; fi; done; test -s /usr/share/causelume/licenses/HOLMESGPT-LICENSE'
           docker run --rm --network none --entrypoint python \
             -v "$PWD/agent/verify_holmes_snapshot.py:/contract/verify.py:ro" \
             -v "$PWD/agent/holmes-observations.yaml:/contract/holmes-observations.yaml:ro" \
             -v "$PWD/agent/holmes-models.yaml:/contract/holmes-models.yaml:ro" \
-            ghcr.io/w205614/causelume-holmes:$GITHUB_SHA /contract/verify.py
+            ghcr.io/wangjinyangx/causelume-holmes:$GITHUB_SHA /contract/verify.py
       - name: Scan release images
         if: inputs.candidate_run_id == ''
         run: |
-          docker save ghcr.io/w205614/causelume-app:${GITHUB_SHA} -o /tmp/app.tar
-          docker save ghcr.io/w205614/causelume-agent:${GITHUB_SHA} -o /tmp/agent.tar
-          docker save ghcr.io/w205614/causelume-holmes:$GITHUB_SHA -o /tmp/holmes.tar
+          docker save ghcr.io/wangjinyangx/causelume-app:${GITHUB_SHA} -o /tmp/app.tar
+          docker save ghcr.io/wangjinyangx/causelume-agent:${GITHUB_SHA} -o /tmp/agent.tar
+          docker save ghcr.io/wangjinyangx/causelume-holmes:$GITHUB_SHA -o /tmp/holmes.tar
           failed=0
           for image in app agent holmes; do
             docker run --rm -v /tmp/trivy-cache:/root/.cache/trivy -v /tmp:/scan aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb image --input /scan/${image}.tar --format json --output /scan/${image}-scan.json --exit-code 1 --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL || failed=1
@@ -85,7 +85,7 @@ jobs:
         if: inputs.candidate_run_id == ''
         run: |
           version=$(python -c 'import json; print(json.load(open("frontend/package.json"))["version"])')
-          python scripts/collect_image_sources.py --app ghcr.io/w205614/causelume-app:${GITHUB_SHA} --agent ghcr.io/w205614/causelume-agent:${GITHUB_SHA} --holmes ghcr.io/w205614/causelume-holmes:${GITHUB_SHA} --holmes-archive /tmp/holmes.tar --app-archive /tmp/app.tar --agent-archive /tmp/agent.tar --version "$version" --output /tmp/sources
+          python scripts/collect_image_sources.py --app ghcr.io/wangjinyangx/causelume-app:${GITHUB_SHA} --agent ghcr.io/wangjinyangx/causelume-agent:${GITHUB_SHA} --holmes ghcr.io/wangjinyangx/causelume-holmes:${GITHUB_SHA} --holmes-archive /tmp/holmes.tar --app-archive /tmp/app.tar --agent-archive /tmp/agent.tar --version "$version" --output /tmp/sources
           cp /tmp/sources/manifest.json /tmp/source-manifest.json
           printf '%s\n' "$GITHUB_SHA" > /tmp/commit.txt
           cd /tmp
@@ -151,7 +151,7 @@ jobs:
           docker load -i agent.tar
           docker load -i holmes.tar
           for image in app agent holmes; do
-            test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/w205614/causelume-${image}:${GITHUB_SHA})" = "$GITHUB_SHA"
+            test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' ghcr.io/wangjinyangx/causelume-${image}:${GITHUB_SHA})" = "$GITHUB_SHA"
           done
           python - <<'PY'
           import json, os, sys
@@ -161,7 +161,7 @@ jobs:
           manifest = json.load(open('source-manifest.json'))
           assert manifest['version'] == json.load(open('../frontend/package.json'))['version'], 'Candidate version mismatch'
           for name, expected in manifest['imageContent'].items():
-              actual = archive_identity(Path(name + '.tar'), 'ghcr.io/w205614/causelume-' + name + ':' + os.environ['GITHUB_SHA'])
+              actual = archive_identity(Path(name + '.tar'), 'ghcr.io/wangjinyangx/causelume-' + name + ':' + os.environ['GITHUB_SHA'])
               assert actual == expected, name
           PY
       - name: Push and record immutable references
@@ -172,11 +172,11 @@ jobs:
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           version=$(python -c 'import json; print(json.load(open("frontend/package.json"))["version"])')
           for image in app agent holmes; do
-            source=ghcr.io/w205614/causelume-${image}:${GITHUB_SHA}
+            source=ghcr.io/wangjinyangx/causelume-${image}:${GITHUB_SHA}
             for alias in commit version; do
               tag=$GITHUB_SHA
               if [ "$alias" = version ]; then tag=v${version}; fi
-              target=ghcr.io/w205614/causelume-${image}:${tag}
+              target=ghcr.io/wangjinyangx/causelume-${image}:${tag}
               if docker manifest inspect "$target" > /tmp/existing.json 2> /tmp/manifest-error; then
                 echo 'Existing immutable tag found; verifying its pulled content before reuse'
               elif grep -Eiq 'manifest unknown|no such manifest|name unknown' /tmp/manifest-error; then
@@ -198,7 +198,7 @@ jobs:
           version = json.load(open('frontend/package.json'))['version']
           result = {'commit': os.environ['GITHUB_SHA'], 'version': version, 'images': {}}
           for name in ('app', 'agent', 'holmes'):
-              repository = 'ghcr.io/w205614/causelume-' + name
+              repository = 'ghcr.io/wangjinyangx/causelume-' + name
               result['images'][name] = {}
               for alias, tag in (('commit', os.environ['GITHUB_SHA']), ('version', 'v' + version)):
                   target = repository + ':' + tag
@@ -226,7 +226,7 @@ jobs:
           assert set(config['services']) == {'app', 'agent', 'checkout'}, 'Unexpected default services'
           for name in ('app', 'agent', 'checkout'):
               component = 'app' if name == 'app' else 'agent'
-              assert config['services'][name]['image'] == 'ghcr.io/w205614/causelume-' + component + ':v' + version, name
+              assert config['services'][name]['image'] == 'ghcr.io/wangjinyangx/causelume-' + component + ':v' + version, name
               assert 'build' not in config['services'][name], name
           for name in ('app', 'agent'):
               assert config['services'][name]['environment']['AGENT_MODE'] == 'offline', name
@@ -246,7 +246,7 @@ jobs:
         run: |
           image=$(cat holmes-version-image.txt)
           default=$(docker compose --profile holmes -f compose.yaml config --format json | python -c 'import json,sys; print(json.load(sys.stdin)["services"]["holmes"]["image"])')
-          test "$default" = "ghcr.io/w205614/causelume-holmes:v$(cat version.txt)"
+          test "$default" = "ghcr.io/wangjinyangx/causelume-holmes:v$(cat version.txt)"
           docker run --rm --network none --entrypoint python \
             -v "$PWD/agent/verify_holmes_snapshot.py:/contract/verify.py:ro" \
             -v "$PWD/agent/holmes-observations.yaml:/contract/holmes-observations.yaml:ro" \
