@@ -26,8 +26,8 @@ AM = "prom/alertmanager@sha256:e9733bafb1bdef9b00e25a21f8f99dc26a22224bf16641ad7
 MAIL = "axllent/mailpit@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231"
 RUNTIME = "eclipse-temurin:21-jre-alpine-3.24@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70"
 CADDY = "caddy:2.11.9-alpine@sha256:71d41fe4b1ae92a058abc87afe614178b996d8a6b96d0f4c71ae30606e5927e3"
-V9_APP = "ghcr.io/w205614/causelume-app@sha256:208e871f0fd10ebdbd903bc244c9196271d74b11da45a12db21c891a5036ef17"
-V9_AGENT = "ghcr.io/w205614/causelume-agent@sha256:39c3115ed9c29035261888ed4e8fdc1966adcda68576568b07f99a792d710af7"
+V9_APP = "ghcr.io/wangjinyangx/causelume-app@sha256:208e871f0fd10ebdbd903bc244c9196271d74b11da45a12db21c891a5036ef17"
+V9_AGENT = "ghcr.io/wangjinyangx/causelume-agent@sha256:39c3115ed9c29035261888ed4e8fdc1966adcda68576568b07f99a792d710af7"
 
 
 def wait_for(label, read, matches=bool, timeout=90):
